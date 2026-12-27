@@ -951,6 +951,13 @@ describe('copy and product focus', () => {
       expect(text, relative).toMatch(/CC-BY-SA/);
       expect(text, relative).not.toMatch(/kit-select|five selectable|drum kit dropdown|Virtuosity/i);
     }
+    // One combined "Time signature & groove" picker: no redundant second Groove dropdown.
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    expect(html).toContain('Time signature &amp; groove');
+    expect(html).not.toContain('groove-select');
+    expect(html).not.toMatch(/>Groove<\/span>/);
+    const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    expect(mainSource).not.toContain('groove-select');
     const presets = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/presets.ts'), 'utf8');
     expect(presets).not.toMatch(/['"](sam|khali|accentMode|density|swingTicks)['"]/);
     const engine = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/engine.ts'), 'utf8');

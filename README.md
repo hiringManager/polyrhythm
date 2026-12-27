@@ -12,7 +12,7 @@ npm run build     # type-check + static build into dist/
 npm run preview   # serve the production build at http://127.0.0.1:4173
 ```
 
-Open the page and press **Play**. The first gesture loads the local kit (70 small WAVs, about 5.6 MB) and playback starts as soon as decoding finishes. Pick a **time signature** and a **groove**; the default is the two-bar 4/4 Fusion Pocket at 100 BPM.
+Open the page and press **Play**. The first gesture loads the local kit (70 small WAVs, about 5.6 MB) and playback starts as soon as decoding finishes. Pick a phrase from the **Time signature & groove** menu (one grouped list; the only choices inside a time signature are its phrases, so 4/4 offers three and most odd meters offer their one authored phrase); the default is the two-bar 4/4 Fusion Pocket at 100 BPM.
 
 ## Design principles
 
@@ -22,7 +22,7 @@ Open the page and press **Play**. The first gesture loads the local kit (70 smal
 - **Multi-bar phrases, not one-bar loops.** Almost every groove is a two-bar phrase with a real fill or variation in bar 2. 9/4 and 15/8 are long single-bar phrases with the fill written in.
 - **No automatic crash cymbal.** Grooves do not open with a ringing cymbal. Ride cymbal and hats carry the time; the crash sample exists for manual edits and in the MIDI map, but no built-in groove uses it.
 - **Polyrhythm is opt-in.** The Polyrhythm panel defaults to **No polyrhythm**. Building a ratio loads a polyrhythm etude (the 3:4 one is a two-bar phrase); choosing **No polyrhythm** returns to your last straight groove.
-- **Drums first, few controls.** Time signature, groove, Play and Tempo are the whole main screen. Pattern editing, the polyrhythm builder and the optional practice drone are collapsed panels.
+- **Drums first, few controls.** Time signature & groove, Play and Tempo are the whole main screen. Pattern editing, the polyrhythm builder and the optional practice drone are collapsed panels.
 
 ## Tempo
 
@@ -123,6 +123,7 @@ The kit is **AVL Drumkits “Red Zeppelin”** (5-piece) by **Glen MacArthur**, 
 
 - Click any grid cell to add or remove a hit at normal velocity (0.8). Shift-click, right-click or Delete removes a hit. Added hits use the lane's default voice (Kick, Snare, Closed hi-hat, High tom, Tambourine, Ride cymbal).
 - **Reset groove** restores the authored built-in pattern (or regenerates the polyrhythm / starter groove).
+- The **Time signature & groove** menu lists all built-in phrases grouped by family (Common time, Odd & compound, 16th-note riffs); edited built-ins are marked `· edited`, and custom meters or edited polyrhythms appear under **Current**.
 - The **Edit pattern** panel adds a missing lane or rebuilds a custom meter.
 
 ## Persistence, offline and export

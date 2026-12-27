@@ -97,7 +97,6 @@ const transportSubreadout = byId<HTMLSpanElement>('transport-subreadout');
 const cycleProgressFill = byId<HTMLDivElement>('cycle-progress-fill');
 
 const presetSelect = byId<HTMLSelectElement>('preset-select');
-const grooveSelect = byId<HTMLSelectElement>('groove-select');
 const grooveInfo = byId<HTMLDivElement>('groove-info');
 const resetGrooveBtn = byId<HTMLButtonElement>('reset-groove-btn');
 const laneGrid = byId<HTMLDivElement>('lane-grid');
@@ -428,32 +427,37 @@ function meterFamily(meter: Meter): MeterFamily {
 function syncPatternSelectors(): void {
   const meter = studio.meter;
   const builtinMeter = builtinMeterForCurrent();
-  const workingId = builtinMeter ? builtinMeter.id : '__working__';
+  const currentGroove = studio.groove;
   const selectable = selectableBuiltinMeters();
+  // One picker for time signature and phrase: each built-in groove appears under its meter family.
+  // Only 4/4 has more than one phrase, so a separate groove dropdown was redundant for the rest.
   const presetGroups: Array<{ label: string; options: Array<{ value: string; label: string }> }> = METER_FAMILIES.map((family) => ({
     label: family,
-    options: selectable.filter((item) => meterFamily(item) === family).map((item) => ({ value: item.id, label: item.name })),
+    options: selectable
+      .filter((item) => meterFamily(item) === family)
+      .flatMap((item) =>
+        getBuiltinGroovesForMeter(item.id).map((itemGroove) => {
+          const edited = itemGroove.id === currentGroove.id && isGrooveEdited(currentGroove);
+          const label = itemGroove.id === currentGroove.id ? currentGroove.name : itemGroove.name;
+          return { value: itemGroove.id, label: `${label}${edited ? ' · edited' : ''}` };
+        }),
+      ),
   }));
-  if (workingId === '__working__') {
-    presetGroups.push({ label: 'Current', options: [{ value: '__working__', label: `Working meter · ${meter.name}` }] });
+  const builtinGrooveIds = builtinMeter ? getBuiltinGroovesForMeter(builtinMeter.id).map((item) => item.id) : [];
+  const grooveIsBuiltinId = builtinGrooveIds.includes(currentGroove.id);
+  if (!grooveIsBuiltinId) {
+    presetGroups.push({
+      label: 'Current',
+      options: [
+        {
+          value: '__working__',
+          label: `Working · ${meter.name} · ${currentGroove.name}${isGrooveEdited(currentGroove) ? ' · edited' : ''}`,
+        },
+      ],
+    });
   }
   populateGroupedSelect(presetSelect, presetGroups);
-  presetSelect.value = workingId;
-
-  const builtinGrooves = builtinMeter ? getBuiltinGroovesForMeter(builtinMeter.id) : [];
-  const currentGroove = studio.groove;
-  const grooveIsBuiltinId = builtinGrooves.some((item) => item.id === currentGroove.id);
-  const grooveOptions: Array<{ value: string; label: string }> = [];
-  if (!grooveIsBuiltinId) {
-    grooveOptions.push({ value: '__working__', label: `${currentGroove.name}${isGrooveEdited(currentGroove) ? ' · edited' : ''}` });
-  }
-  for (const item of builtinGrooves) {
-    const isCurrent = item.id === currentGroove.id;
-    const edited = isCurrent && isGrooveEdited(currentGroove);
-    grooveOptions.push({ value: item.id, label: `${isCurrent ? currentGroove.name : item.name}${edited ? ' · edited' : ''}` });
-  }
-  populateSelect(grooveSelect, grooveOptions);
-  grooveSelect.value = grooveIsBuiltinId ? currentGroove.id : '__working__';
+  presetSelect.value = grooveIsBuiltinId ? currentGroove.id : '__working__';
 
   // Polyrhythm setting: explicit "No polyrhythm" default plus curated ratios and the active custom ratio.
   const ratioOptions: Array<{ value: string; label: string }> = [
@@ -1221,23 +1225,13 @@ function wireEvents(): void {
   presetSelect.addEventListener('change', () => {
     const id = presetSelect.value;
     if (id === '__working__') return;
-    const meter = getBuiltinMeter(id);
+    const groove = getBuiltinGroove(id);
+    if (!groove) return;
+    const meter = getBuiltinMeter(groove.meterId);
     if (!meter) return;
-    const grooves = getBuiltinGroovesForMeter(id);
-    const groove = grooves[0] ?? { ...createBasicGroove(meter), id: `${id}-basic`, meterId: id, name: 'Basic editable groove' };
     loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove));
     resetPlayheadTracking();
     if (engine.transportState !== 'playing') renderIdleTransportReadout();
-  });
-
-  grooveSelect.addEventListener('change', () => {
-    const id = grooveSelect.value;
-    if (id === '__working__') return;
-    const original = getBuiltinGroovesForMeter(studio.meter.id).find((item) => item.id === id) ?? getBuiltinGroove(id);
-    if (!original) return;
-    studio.groove = cloneGroove(original);
-    applyStructuralStudioChange({ syncEditor: false });
-    rememberStraightSelection();
   });
 
   resetGrooveBtn.addEventListener('click', resetCurrentGroove);
