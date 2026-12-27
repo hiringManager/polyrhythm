@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ece8df" />
+    <meta
+      name="description"
+      content="Offline polyrhythm drum and drone studio: sampled acoustic kit and tabla, authored grooves, 24-PPQN timing, cycle-synced Sa-Pa drone, JSON and MIDI export."
+    />
+    <title>Polyrhythm — Drum + Drone Studio</title>
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to studio</a>
+
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 40 40" role="img" aria-label="Polyrhythm">
+            <circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="2" />
+            <circle cx="20" cy="20" r="10.5" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="14 6" transform="rotate(-90 20 20)" />
+            <circle cx="20" cy="20" r="3.2" fill="#d34a2c" />
+            <circle cx="31" cy="20" r="2.2" fill="currentColor" />
+          </svg>
+          <div class="brand-copy">
+            <h1>Polyrhythm</h1>
+            <p>Drum + Drone Studio</p>
+          </div>
+        </div>
+        <div class="status-cluster">
+          <span id="offline-status" class="status-pill"><span class="status-led"></span><span id="offline-status-text">Checking offline cache</span></span>
+          <span id="audio-status" class="status-pill is-locked" role="status" aria-live="polite"><span class="status-led"></span><span id="audio-status-text">Audio locked — tap once</span></span>
+        </div>
+      </header>
+
+      <section class="transport" aria-label="Transport controls">
+        <div class="transport-row">
+          <div class="transport-buttons">
+            <button id="play-btn" class="btn btn-play" type="button" aria-pressed="false">
+              <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
+              <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" /></svg>
+              <span id="play-btn-label">Play</span>
+            </button>
+            <button id="stop-btn" class="btn btn-stop" type="button" aria-label="Stop and reset to step 1" title="Stop (reset to step 1)">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" fill="currentColor" /></svg>
+              <span>Stop</span>
+            </button>
+          </div>
+
+          <div class="tempo-block">
+            <span class="micro-label">Tempo</span>
+            <div class="tempo-row">
+              <input id="bpm-number" class="tempo-number" type="number" min="40" max="240" step="1" value="100" inputmode="numeric" aria-label="Tempo in quarter-note beats per minute" />
+              <span class="tempo-unit">BPM</span>
+              <button id="bpm-down" class="btn btn-mini" type="button" aria-label="Decrease tempo by one BPM">−</button>
+              <button id="bpm-up" class="btn btn-mini" type="button" aria-label="Increase tempo by one BPM">+</button>
+              <button id="bpm-tap" class="btn btn-mini btn-tap" type="button" title="Tap four times at the tempo you want">Tap</button>
+            </div>
+            <span id="bpm-hint" class="field-hint">Groove range 84–126 BPM</span>
+          </div>
+
+          <label class="master-block field slider-field">
+            <span class="field-label">Master <output id="master-output">82%</output></span>
+            <input id="master-volume" type="range" min="0" max="1" step="0.01" value="0.82" />
+          </label>
+
+          <div class="transport-readout" aria-live="off">
+            <span class="micro-label">Position</span>
+            <strong id="transport-readout">Ready</strong>
+            <span id="transport-subreadout" class="field-hint">Press Play to unlock audio and load the sample kit.</span>
+          </div>
+        </div>
+        <div class="cycle-progress" aria-hidden="true"><div id="cycle-progress-fill" class="cycle-progress-fill"></div></div>
+      </section>
+
+      <main id="main" class="layout">
+        <section class="panel pattern-panel" aria-labelledby="pattern-title">
+          <header class="panel-head">
+            <div>
+              <h2 id="pattern-title">Pattern</h2>
+              <p class="panel-sub">24-PPQN step grid. Click a cell to cycle accents; Shift-click clears.</p>
+            </div>
+          </header>
+
+          <div class="pattern-controls">
+            <label class="field">
+              <span class="field-label">Meter</span>
+              <select id="preset-select"></select>
+            </label>
+            <label class="field">
+              <span class="field-label">Groove</span>
+              <select id="groove-select"></select>
+            </label>
+            <div class="field ratio-field">
+              <span class="field-label">Polyrhythm</span>
+              <div class="ratio-row">
+                <select id="ratio-select" aria-label="Curated polyrhythm ratio"></select>
+                <button id="ratio-build" class="btn btn-small" type="button">Build</button>
+              </div>
+              <div class="custom-ratio">
+                <label for="ratio-a">A <input id="ratio-a" type="number" min="2" max="8" step="1" value="3" /></label>
+                <span class="ratio-colon">:</span>
+                <label for="ratio-b">B <input id="ratio-b" type="number" min="2" max="8" step="1" value="4" /></label>
+                <button id="ratio-custom-build" class="btn btn-small" type="button">Build A:B</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="groove-info" class="groove-info"></div>
+
+          <div class="shape-controls">
+            <div class="field">
+              <span class="field-label">Accent override</span>
+              <div id="accent-mode" class="segmented" role="group" aria-label="Accent override mode">
+                <button type="button" data-mode="authentic" class="is-active" aria-pressed="true">Authentic</button>
+                <button type="button" data-mode="flat" aria-pressed="false">Flat</button>
+                <button type="button" data-mode="apex" aria-pressed="false">Apex</button>
+              </div>
+              <span id="accent-mode-hint" class="field-hint">Stored accents drive timbre, layer and dynamics.</span>
+            </div>
+
+            <label class="field slider-field">
+              <span class="field-label">Density / fill <output id="density-output" for="density-slider">55%</output></span>
+              <input id="density-slider" type="range" min="0" max="100" step="1" value="55" />
+              <span id="density-hint" class="field-hint">Gates ghost / fill cells only.</span>
+            </label>
+
+            <label class="field slider-field">
+              <span class="field-label">Swing <output id="swing-output" for="swing-slider">50%</output></span>
+              <input id="swing-slider" type="range" min="0" max="2" step="1" value="0" />
+              <span id="swing-hint" class="field-hint">Ticks delayed on odd 16th steps.</span>
+            </label>
+          </div>
+
+          <div class="grid-toolbar">
+            <div id="accent-legend" class="legend" aria-label="Accent legend"></div>
+            <div class="grid-actions">
+              <label class="inline-select" for="add-lane-select">Lane
+                <select id="add-lane-select"></select>
+              </label>
+              <button id="add-lane-btn" class="btn btn-small" type="button">Add</button>
+              <button id="reset-groove-btn" class="btn btn-small btn-quiet" type="button">Reset groove</button>
+            </div>
+          </div>
+
+          <div id="grid-scroll" class="grid-scroll" role="region" tabindex="0" aria-label="Accent lane grid. Scroll horizontally to reach all steps.">
+            <div id="lane-grid" class="lane-grid"></div>
+          </div>
+          <p class="grid-help">
+            Cell letters: <b>S</b> sam, <b>B</b> backbeat, <b>G</b> group, <b>A</b> apex, <b>K</b> khali, <b>g</b> ghost.
+            Dimmed ghost cells are gated by density. Use the grouping and counting notes above as your reference.
+          </p>
+
+          <details id="meter-editor" class="editor">
+            <summary>Meter &amp; group editor</summary>
+            <form id="meter-form" novalidate>
+              <div class="editor-grid">
+                <label class="field">
+                  <span class="field-label">Meter name</span>
+                  <input id="editor-name" type="text" maxlength="60" autocomplete="off" />
+                </label>
+                <label class="field">
+                  <span class="field-label">Pulse note value</span>
+                  <select id="editor-beat-unit">
+                    <option value="4">Quarter (4)</option>
+                    <option value="8">Eighth (8)</option>
+                    <option value="16">Sixteenth (16)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">Grid cells per pulse</span>
+                  <select id="editor-subdivision"></select>
+                </label>
+                <label class="field field-wide">
+                  <span class="field-label">Group lengths in steps <span class="label-soft">— sum is steps per cycle</span></span>
+                  <input id="editor-groups" type="text" inputmode="numeric" placeholder="12+8" autocomplete="off" aria-describedby="editor-preview" />
+                </label>
+              </div>
+              <div id="editor-preview" class="editor-preview" aria-live="polite"></div>
+              <div class="editor-actions">
+                <button id="editor-apply" class="btn btn-small btn-primary" type="submit">Apply meter</button>
+                <button id="editor-close" class="btn btn-small btn-quiet" type="button">Close</button>
+                <span class="field-hint">Applying rebuilds the working groove as an editable starter pattern.</span>
+              </div>
+            </form>
+          </details>
+        </section>
+
+        <aside class="side-stack">
+          <section class="panel drone-panel" aria-labelledby="drone-title">
+            <header class="panel-head panel-head-row">
+              <div>
+                <h2 id="drone-title">Drone</h2>
+                <p class="panel-sub">Sa–Pa stereo bank, high-passed at 120 Hz.</p>
+              </div>
+              <label class="switch" for="drone-enabled">
+                <input id="drone-enabled" type="checkbox" checked />
+                <span class="switch-track" aria-hidden="true"></span>
+                <span id="drone-enabled-label" class="switch-label">On</span>
+              </label>
+            </header>
+
+            <label class="field">
+              <span class="field-label">Root (Sa)</span>
+              <select id="drone-root"></select>
+            </label>
+
+            <div class="drone-sliders">
+              <label class="field slider-field">
+                <span class="field-label">Level <output id="drone-level-output" for="drone-level">45%</output></span>
+                <input id="drone-level" type="range" min="0" max="1" step="0.01" value="0.45" />
+              </label>
+              <label class="field slider-field">
+                <span class="field-label">Brightness <output id="drone-brightness-output" for="drone-brightness">55%</output></span>
+                <input id="drone-brightness" type="range" min="0" max="1" step="0.01" value="0.55" />
+              </label>
+              <label class="field slider-field">
+                <span class="field-label">Cycle LFO <output id="drone-lfo-output" for="drone-lfo">40%</output></span>
+                <input id="drone-lfo" type="range" min="0" max="1" step="0.01" value="0.4" />
+              </label>
+              <label class="field slider-field">
+                <span class="field-label">Duck on sam <output id="drone-duck-output" for="drone-duck">22%</output></span>
+                <input id="drone-duck" type="range" min="0" max="0.6" step="0.01" value="0.22" />
+              </label>
+            </div>
+            <p id="drone-readout" class="drone-readout"></p>
+          </section>
+
+          <section class="panel project-panel" aria-labelledby="project-title">
+            <header class="panel-head">
+              <div>
+                <h2 id="project-title">Project</h2>
+                <p class="panel-sub">Save or move the current pattern and settings.</p>
+              </div>
+            </header>
+            <div class="project-actions">
+              <button id="export-json-btn" class="btn btn-small" type="button">Export JSON</button>
+              <button id="import-json-btn" class="btn btn-small" type="button">Import JSON</button>
+              <button id="export-midi-btn" class="btn btn-small btn-primary" type="button">Export MIDI</button>
+              <input id="import-file" class="visually-hidden" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" />
+            </div>
+            <p class="field-hint">
+              JSON stores the whole studio state. MIDI is one cycle, format 0 at 24 PPQN, with tempo, cycle time signature, swing ticks,
+              density gating and accent velocities applied. Older JSON project files still import; retired log data is ignored.
+            </p>
+            <p class="credit">Samples: Virtuosity Drums · mmiron tabla bols (CC0)</p>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="footer">
+        <span>24 PPQN grid</span>
+        <span>25 ms scheduler / 100 ms lookahead</span>
+        <span>Space: play / pause (outside a control)</span>
+        <span>Local assets only</span>
+      </footer>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <noscript>
+      <div class="noscript">Polyrhythm Studio needs JavaScript and Web Audio to run.</div>
+    </noscript>
+  </body>
+</html>

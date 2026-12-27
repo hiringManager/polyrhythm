@@ -1,0 +1,21 @@
+{
+  "name": "polyrhythm-jam-studio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Offline-first polyrhythm drum and drone studio with a sampled acoustic kit, tabla theka, authored grooves, and JSON/MIDI export.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "samples": "python scripts/prepare_samples.py"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "Polyrhythm — Drum + Drone Studio",
+  "short_name": "Polyrhythm",
+  "description": "Offline polyrhythm drum and drone studio with a sampled acoustic kit, tabla Teental, authored grooves, 24-PPQN timing, JSON and MIDI export.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ebe7de",
+  "theme_color": "#ebe7de",
+  "categories": ["music", "entertainment", "education"],
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

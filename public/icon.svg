@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Polyrhythm Studio">
+  <rect width="512" height="512" rx="96" fill="#ebe7de"/>
+  <rect x="10" y="10" width="492" height="492" rx="88" fill="none" stroke="#191816" stroke-width="10"/>
+  <circle cx="256" cy="256" r="170" fill="none" stroke="#191816" stroke-width="18"/>
+  <g fill="none" stroke-linecap="butt">
+    <circle cx="256" cy="256" r="116" stroke="#191816" stroke-width="22" stroke-dasharray="150 82" transform="rotate(-90 256 256)"/>
+    <circle cx="256" cy="256" r="66" stroke="#cf4a2c" stroke-width="22" stroke-dasharray="104 34" transform="rotate(24 256 256)"/>
+  </g>
+  <circle cx="256" cy="256" r="24" fill="#191816"/>
+  <circle cx="426" cy="256" r="22" fill="#cf4a2c"/>
+  <circle cx="256" cy="140" r="16" fill="#191816"/>
+</svg>
