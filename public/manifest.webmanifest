@@ -1,7 +1,7 @@
 {
   "name": "Polyrhythm — Prog & Fusion Drum Studio",
   "short_name": "Polyrhythm",
-  "description": "Offline fusion and prog rock drum studio: 27 multi-bar grooves across 24 time signatures with a synthesized drum kit, one global tempo, an optional polyrhythm generator, root-fifth drone, JSON and MIDI export.",
+  "description": "Offline fusion and prog rock drum studio: 27 multi-bar grooves across 24 time signatures with a five-layer sampled acoustic drum kit (AVL Drumkits Red Zeppelin), one global tempo, an optional polyrhythm generator, root-fifth drone, JSON and MIDI export.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

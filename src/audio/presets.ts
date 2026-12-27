@@ -42,12 +42,13 @@ export const VOICE_INFO: Record<VoiceId, { label: string; lane: LaneId; glyph: s
   hatOpen: { label: 'Open hi-hat', lane: 'hat', glyph: 'O' },
   hatPedal: { label: 'Pedal hi-hat', lane: 'hat', glyph: 'p' },
   crash: { label: 'Crash', lane: 'cymbal', glyph: 'C' },
-  rideBell: { label: 'Ride bell', lane: 'cymbal', glyph: 'R' },
+  ride: { label: 'Ride cymbal', lane: 'cymbal', glyph: 'R' },
+  rideBell: { label: 'Ride bell', lane: 'cymbal', glyph: 'B' },
   highTom: { label: 'High tom', lane: 'toms', glyph: 'H' },
   lowTom: { label: 'Low tom', lane: 'toms', glyph: 'L' },
-  shaker: { label: 'Shaker', lane: 'perc', glyph: 's' },
+  tambourine: { label: 'Tambourine', lane: 'perc', glyph: 'T' },
   cowbell: { label: 'Cowbell', lane: 'perc', glyph: 'b' },
-  claves: { label: 'Claves', lane: 'perc', glyph: 'c' },
+  clap: { label: 'Hand clap', lane: 'perc', glyph: 'c' },
 };
 
 export const LANE_INFO: Record<LaneId, { label: string; short: string; defaultVoice: VoiceId; hint: string }> = {
@@ -55,8 +56,8 @@ export const LANE_INFO: Record<LaneId, { label: string; short: string; defaultVo
   snare: { label: 'Snare', short: 'Snare', defaultVoice: 'snare', hint: 'snare · cross-stick' },
   hat: { label: 'Hi-hat', short: 'Hat', defaultVoice: 'hatClosed', hint: 'closed · open · pedal' },
   toms: { label: 'Toms', short: 'Toms', defaultVoice: 'highTom', hint: 'high · low' },
-  perc: { label: 'Percussion', short: 'Perc', defaultVoice: 'shaker', hint: 'shaker · cowbell · claves' },
-  cymbal: { label: 'Cymbal', short: 'Cymbal', defaultVoice: 'rideBell', hint: 'ride bell · crash' },
+  perc: { label: 'Percussion', short: 'Perc', defaultVoice: 'tambourine', hint: 'tambourine · cowbell · clap' },
+  cymbal: { label: 'Cymbal', short: 'Cymbal', defaultVoice: 'ride', hint: 'ride · bell · crash' },
 };
 
 export function isLaneId(value: unknown): value is LaneId {
@@ -386,7 +387,7 @@ function gsn(grid: Grid, ...steps: number[]): void {
 }
 
 function ride(grid: Grid, ...steps: number[]): void {
-  for (const step of steps) put(grid, step, 'cymbal', 'rideBell', 0.6);
+  for (const step of steps) put(grid, step, 'cymbal', 'ride', 0.6);
 }
 
 function tomH(grid: Grid, step: number, velocity = 0.82): void {

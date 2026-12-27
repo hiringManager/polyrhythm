@@ -37,7 +37,8 @@ import {
   validateMeter,
   wasMeterCustomised,
 } from '../src/audio/presets';
-import { DRUM_REVERB_SEND, VOICE_PAN } from '../src/audio/engine';
+import { DRUM_REVERB_SEND, VOICE_PAN, sampleLayerIndex, velocityGainTrim } from '../src/audio/engine';
+import { SAMPLE_KIT_VERSION, SAMPLE_VARIANTS } from '../src/audio/sampleManifest';
 import {
   buildMidiFile,
   createDefaultStudioState,
@@ -504,7 +505,7 @@ describe('groove library: multi-bar fusion & prog phrases', () => {
     expect(stepsWithLane(groove, 'kick')).toEqual([0, 4, 8, 12, 16, 20]);
     expect(stepsWithLane(groove, 'snare')).toEqual([3, 6, 9, 15, 18, 21]);
     expect(stepsWithLane(groove, 'cymbal')).toEqual([0, 12]);
-    expect(hitsAt(groove, 0, 'cymbal')[0].voice).toBe('rideBell');
+    expect(hitsAt(groove, 0, 'cymbal')[0].voice).toBe('ride');
     expect(stepsWithVoice(groove, 'highTom')).toEqual([22]);
     expect(stepsWithVoice(groove, 'lowTom')).toEqual([23]);
     expect(validateGroove(groove, meter)).toEqual([]);
@@ -586,57 +587,117 @@ describe('meter & group editor', () => {
     badBars.bars = 3;
     expect(validateGroove(badBars, meter).length).toBeGreaterThan(0);
     const extraLaneHit = cloneGroove(getBuiltinGroove('prog-44-drive')!);
-    extraLaneHit.hitsByStep[1].push({ lane: 'perc', voice: 'shaker', velocity: 0.3 });
+    extraLaneHit.hitsByStep[1].push({ lane: 'perc', voice: 'tambourine', velocity: 0.3 });
     expect(validateGroove(extraLaneHit, meter).join(' ')).toContain('missing from groove.lanes');
   });
 });
 
-describe('synthesized drum voices', () => {
-  it('defines metadata and stereo placement for every synthesized voice', () => {
-    expect([...VOICES]).toHaveLength(13);
+describe('sampled drum kit: AVL Drumkits Red Zeppelin', () => {
+  const publicDir = path.resolve(process.cwd(), 'public');
+
+  it('defines metadata, stereo placement and five recorded velocity layers for every voice', () => {
+    expect([...VOICES]).toHaveLength(14);
     expect(Object.keys(VOICE_INFO).sort()).toEqual([...VOICES].sort());
+    expect(Object.keys(SAMPLE_VARIANTS).sort()).toEqual([...VOICES].sort());
     for (const voice of VOICES) {
       expect(VOICE_INFO[voice].label.length, voice).toBeGreaterThan(1);
       expect(VOICE_INFO[voice].glyph.length, voice).toBeGreaterThanOrEqual(1);
       expect(LANE_IDS, voice).toContain(VOICE_INFO[voice].lane);
       expect(Number.isFinite(VOICE_PAN[voice]), voice).toBe(true);
       expect(Math.abs(VOICE_PAN[voice]), voice).toBeLessThanOrEqual(0.4);
+      const variant = SAMPLE_VARIANTS[voice];
+      expect(variant, voice).toBeDefined();
+      expect(variant.id, voice).toBe(voice);
+      expect(variant.lane, voice).toBe(VOICE_INFO[voice].lane);
+      expect(variant.family, voice).toBe('AVL Drumkits - Red Zeppelin');
+      expect(variant.gain, voice).toBe(1);
+      expect(variant.layers, voice).toHaveLength(5);
+      expect(variant.chokeGroup === 'hat', voice).toBe(['hatClosed', 'hatOpen', 'hatPedal'].includes(voice));
+      const files: string[] = [];
+      variant.layers.forEach((layer, layerIndex) => {
+        expect(layer, `${voice} L${layerIndex + 1}`).toHaveLength(1);
+        const entry = layer[0];
+        expect(entry.file, voice).toBe(`samples/kit/${voice}_v${layerIndex + 1}.wav`);
+        expect(entry.seconds, entry.file).toBeGreaterThan(0.1);
+        expect(entry.seconds, entry.file).toBeLessThanOrEqual(3.0);
+        files.push(entry.file);
+      });
+      expect(new Set(files).size, voice).toBe(5);
     }
     for (const lane of LANE_IDS) {
       expect(LANE_INFO[lane].label.length, lane).toBeGreaterThan(1);
       expect(VOICES, lane).toContain(LANE_INFO[lane].defaultVoice);
       expect(VOICE_INFO[LANE_INFO[lane].defaultVoice].lane, lane).toBe(lane);
     }
-    // Low reverb send: tight, dry drums by default; kick/snare centred, percussion spread.
+    // Accent processing is gone; the only dynamics helpers are layer selection and a small gain trim.
     expect(DRUM_REVERB_SEND).toBeGreaterThan(0);
     expect(DRUM_REVERB_SEND).toBeLessThanOrEqual(0.1);
     expect(VOICE_PAN.kick).toBe(0);
     expect(Math.abs(VOICE_PAN.snare)).toBeLessThan(0.1);
     expect(VOICE_PAN.hatClosed).toBeLessThan(0);
-    expect(VOICE_PAN.rideBell).toBeGreaterThan(0);
+    expect(VOICE_PAN.ride).toBeGreaterThan(0);
     expect(VOICE_PAN.highTom).toBeLessThan(0);
     expect(VOICE_PAN.lowTom).toBeGreaterThan(0);
   });
 
-  it('ships no bundled sample files or sample references', () => {
-    const root = process.cwd();
-    expect(fs.existsSync(path.join(root, 'public', 'samples'))).toBe(false);
-    const walk = (dir: string): string[] => {
-      const out: string[] = [];
-      for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, item.name);
-        if (item.isDirectory()) out.push(...walk(full));
-        else out.push(full);
-      }
-      return out;
-    };
-    const publicFiles = walk(path.join(root, 'public'));
-    expect(publicFiles.some((file) => file.endsWith('.wav'))).toBe(false);
-    const srcFiles = walk(path.join(root, 'src')).filter((file) => file.endsWith('.ts'));
-    for (const file of srcFiles) {
-      const text = fs.readFileSync(file, 'utf8');
-      expect(text, path.basename(file)).not.toMatch(/sampleManifest|SAMPLE_VARIANTS|SAMPLE_KITS|decodeAudioData|\.wav\b/);
+  it('maps hit velocity onto the five recorded layers and a gentle gain trim', () => {
+    expect(sampleLayerIndex(0.35, 5)).toBe(1); // ghost notes use the second-softest layer
+    expect(sampleLayerIndex(0.55, 5)).toBe(2);
+    expect(sampleLayerIndex(0.8, 5)).toBe(3);
+    expect(sampleLayerIndex(0.92, 5)).toBe(4);
+    expect(sampleLayerIndex(1, 5)).toBe(4);
+    expect(sampleLayerIndex(0.15, 5)).toBe(0);
+    expect(sampleLayerIndex(0.9, 1)).toBe(0);
+    expect(sampleLayerIndex(0.9, 3)).toBeGreaterThanOrEqual(0);
+    expect(sampleLayerIndex(0.9, 3)).toBeLessThanOrEqual(2);
+    expect(velocityGainTrim(1)).toBeCloseTo(1, 10);
+    expect(velocityGainTrim(0.8)).toBeCloseTo(0.94, 10);
+    expect(velocityGainTrim(0.35)).toBeCloseTo(0.805, 10);
+    expect(velocityGainTrim(0)).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it('has all 70 kit WAVs bundled locally with valid headers and a compact footprint', () => {
+    const files: string[] = [];
+    for (const variant of Object.values(SAMPLE_VARIANTS)) {
+      for (const layer of variant.layers) for (const entry of layer) files.push(entry.file);
     }
+    expect(new Set(files).size).toBe(70);
+    let totalBytes = 0;
+    for (const relative of files) {
+      const filePath = path.join(publicDir, relative);
+      expect(fs.existsSync(filePath), relative).toBe(true);
+      const stat = fs.statSync(filePath);
+      expect(stat.size, relative).toBeGreaterThan(10_000);
+      const header = fs.readFileSync(filePath).subarray(0, 12);
+      expect(header.toString('ascii', 0, 4), relative).toBe('RIFF');
+      expect(header.toString('ascii', 8, 12), relative).toBe('WAVE');
+      totalBytes += stat.size;
+    }
+    expect(totalBytes).toBeGreaterThan(5_000_000);
+    expect(totalBytes).toBeLessThan(7_000_000);
+    const onDisk = fs.readdirSync(path.join(publicDir, 'samples', 'kit')).filter((name) => name.endsWith('.wav'));
+    expect(onDisk).toHaveLength(70);
+    // Retired folders from earlier builds stay gone.
+    expect(fs.existsSync(path.join(publicDir, 'samples', 'kits'))).toBe(false);
+    expect(fs.existsSync(path.join(publicDir, 'samples', 'tabla'))).toBe(false);
+    const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, 'samples', 'manifest.json'), 'utf8')) as {
+      version: string;
+      name: string;
+      author: string;
+      license: string;
+      source: string;
+      variants: unknown[];
+    };
+    expect(manifest.version).toBe(SAMPLE_KIT_VERSION);
+    expect(manifest.name).toBe('AVL Drumkits - Red Zeppelin');
+    expect(manifest.author).toBe('Glen MacArthur');
+    expect(manifest.license).toBe('CC-BY-SA-3.0');
+    expect(manifest.source).toContain('studiorack/avl-drumkits');
+    expect(manifest.variants).toHaveLength(14);
+    expect(fs.existsSync(path.join(publicDir, 'icon.svg'))).toBe(true);
+    const webManifest = fs.readFileSync(path.join(publicDir, 'manifest.webmanifest'), 'utf8');
+    expect(webManifest).toContain('"start_url": "./"');
+    expect(webManifest).not.toMatch(/"\/[A-Za-z]/);
   });
 });
 
@@ -653,7 +714,7 @@ describe('JSON persistence and project import/export', () => {
     expect(exported.schemaVersion).toBe(PROJECT_SCHEMA_VERSION);
     expect(exported.schemaVersion).toBe(4);
     expect('practiceLog' in exported).toBe(false);
-    expect('sampleKitVersion' in exported).toBe(false);
+    expect(exported.sampleKitVersion).toBe(SAMPLE_KIT_VERSION);
     expect('accentMode' in (exported.studio as Record<string, unknown>)).toBe(false);
     expect('density' in (exported.studio as Record<string, unknown>)).toBe(false);
     const parsed = parseProjectFile(json);
@@ -679,7 +740,7 @@ describe('JSON persistence and project import/export', () => {
   it('round-trips custom meters, edited grooves and generated polyrhythms', () => {
     const meter = makePolyrhythmMeter(4, 5);
     const groove = makePolyrhythmGroove(meter);
-    groove.hitsByStep[0].push({ lane: 'perc', voice: 'shaker', velocity: 0.3 });
+    groove.hitsByStep[0].push({ lane: 'perc', voice: 'tambourine', velocity: 0.3 });
     groove.lanes = [...groove.lanes, 'perc' as LaneId].sort((a, b) => LANE_IDS.indexOf(a) - LANE_IDS.indexOf(b));
     const studio = { ...createDefaultStudioState(), meter, groove, bpm: 133 };
     const parsed = parseProjectFile(serializeProject(studio));
@@ -816,57 +877,85 @@ describe('Standard MIDI File export (24 PPQN)', () => {
     expect(at100.timeSignature).toEqual([3, 2, 24, 8]);
     expect(at100.noteOns.filter((event) => event.note === 36).map((event) => event.tick)).toEqual([0, 24, 48, 72, 96, 120]);
     expect(at100.noteOns.filter((event) => event.note === 38).map((event) => event.tick)).toEqual([18, 36, 54, 90, 108, 126]);
-    expect(at100.noteOns.filter((event) => event.note === 53).map((event) => event.tick)).toEqual([0, 72]);
+    expect(at100.noteOns.filter((event) => event.note === 51).map((event) => event.tick)).toEqual([0, 72]);
     expect(at100.noteOns.filter((event) => event.note === 50).map((event) => event.tick)).toEqual([132]);
     expect(at100.noteOns.filter((event) => event.note === 45).map((event) => event.tick)).toEqual([138]);
   });
 
-  it('uses longer MIDI notes only for open hats, ride bells and crashes', () => {
+  it('applies voice-specific MIDI note lengths and the ride/ride-bell/percussion note map', () => {
     const meter = getBuiltinMeter('meter-54')!;
     const groove = cloneGroove(getBuiltinGroove('prog-54-drive-32')!);
     // Add a manual crash on the empty cymbal slot at step 1 of bar 1 (tick 0).
     groove.hitsByStep[0].push({ lane: 'cymbal', voice: 'crash', velocity: 0.6 });
     groove.hitsByStep[0].sort((a, b) => LANE_IDS.indexOf(a.lane) - LANE_IDS.indexOf(b.lane));
     const parsed = parseTrack(buildMidiFile(meter, groove, { bpm: 100 }));
-    // Crash at step 0 (tick 0) lasts 3 steps → off at tick 18; ride bell at step 12 (tick 72) lasts 2 steps → off at 84.
+    // Crash at tick 0 lasts 3 steps → off at tick 18; ride cymbal (step 12, tick 72) lasts one step → off at 78.
     expect(parsed.noteOns.some((event) => event.note === 49 && event.tick === 0)).toBe(true);
     expect(parsed.noteOffs.some((event) => event.note === 49 && event.tick === 18)).toBe(true);
-    expect(parsed.noteOffs.some((event) => event.note === 53 && event.tick === 84)).toBe(true);
+    expect(parsed.noteOns.some((event) => event.note === 51 && event.tick === 72)).toBe(true);
+    expect(parsed.noteOffs.some((event) => event.note === 51 && event.tick === 78)).toBe(true);
     // Kick at step 0 lasts one step → off at tick 6.
     expect(parsed.noteOffs.some((event) => event.note === 36 && event.tick === 6)).toBe(true);
     // Open hat at step 14 (tick 84) lasts two steps → off at tick 96.
     const openHat = parsed.noteOns.find((event) => event.note === 46 && event.tick === 84);
     expect(openHat).toBeDefined();
     expect(parsed.noteOffs.some((event) => event.note === 46 && event.tick === 96)).toBe(true);
+    // A generated polyrhythm uses the ride bell on its apex: note 53, lasting two steps → off at tick 12.
+    const polyMeter = makePolyrhythmMeter(3, 4);
+    const polyGroove = makePolyrhythmGroove(polyMeter);
+    const polyParsed = parseTrack(buildMidiFile(polyMeter, polyGroove, { bpm: 100 }));
+    expect(polyParsed.noteOns.some((event) => event.note === 53 && event.tick === 0)).toBe(true);
+    expect(polyParsed.noteOffs.some((event) => event.note === 53 && event.tick === 12)).toBe(true);
+    // Percussion map: tambourine 54, cowbell 56, clap 39.
+    const perc = cloneGroove(getBuiltinGroove('fusion-44-pocket')!);
+    perc.lanes = ['kick', 'snare', 'hat', 'toms', 'perc', 'cymbal'];
+    perc.hitsByStep[1].push({ lane: 'perc', voice: 'tambourine', velocity: 0.5 });
+    perc.hitsByStep[3].push({ lane: 'perc', voice: 'cowbell', velocity: 0.5 });
+    perc.hitsByStep[5].push({ lane: 'perc', voice: 'clap', velocity: 0.5 });
+    const percParsed = parseTrack(buildMidiFile(getBuiltinMeter('meter-44')!, perc, { bpm: 100 }));
+    for (const note of [54, 56, 39]) expect(percParsed.noteOns.some((event) => event.note === note), `note ${note}`).toBe(true);
   });
 });
 
 describe('copy and product focus', () => {
-  it('keeps the product language Western, drum-focused and free of sample-kit leftovers', () => {
+  it('keeps the product language Western, drum-focused, properly attributed and free of accent leftovers', () => {
     const files = [
       'index.html',
       'README.md',
       'THIRD_PARTY_NOTICES.md',
       'package.json',
       'public/manifest.webmanifest',
+      'public/samples/manifest.json',
+      'scripts/prepare_samples.py',
       'src/types.ts',
       'src/io.ts',
       'src/main.ts',
       'src/audio/engine.ts',
       'src/audio/presets.ts',
+      'src/audio/sampleManifest.ts',
       'src/styles.css',
     ];
-    const forbidden = /\b(tabla|tablas|teental|tintal|theka|bols?|khali|bayan|dayan|matras?|vibhagas?|aksak|mmiron|hindustani|carnatic|sargam)\b|\bSa\b|\bPa\b|Sa[–-]Pa/i;
+    const forbiddenEastern = /\b(tabla|tablas|teental|tintal|theka|bols?|khali|bayan|dayan|matras?|vibhagas?|aksak|mmiron|hindustani|carnatic|sargam)\b/i;
+    // Case-sensitive so the CC-BY-SA licence acronym is not mistaken for a solfège syllable.
+    const forbiddenSolfeggio = /\bSa\b|\bPa\b|Sa[–-]Pa/;
     for (const relative of files) {
       const text = fs.readFileSync(path.resolve(process.cwd(), relative), 'utf8');
-      const match = text.match(forbidden);
+      const match = text.match(forbiddenEastern) ?? text.match(forbiddenSolfeggio);
       expect(match, `${relative} contains ${match?.[0]}`).toBeNull();
     }
-    for (const relative of ['index.html', 'README.md', 'THIRD_PARTY_NOTICES.md', 'public/manifest.webmanifest']) {
+    // Proper attribution of the CC-BY-SA 3.0 kit in the app, public manifest and docs; no kit-dropdown leftovers.
+    for (const relative of ['index.html', 'README.md', 'THIRD_PARTY_NOTICES.md', 'public/samples/manifest.json']) {
       const text = fs.readFileSync(path.resolve(process.cwd(), relative), 'utf8');
-      expect(text, relative).not.toMatch(/Virtuosity|samples\/kit|kit-select|five selectable|drum kit dropdown/i);
+      expect(text, relative).toMatch(/AVL Drumkits/);
+      expect(text, relative).toMatch(/Glen MacArthur/);
+      expect(text, relative).toMatch(/CC-BY-SA/);
+      expect(text, relative).not.toMatch(/kit-select|five selectable|drum kit dropdown|Virtuosity/i);
     }
     const presets = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/presets.ts'), 'utf8');
     expect(presets).not.toMatch(/['"](sam|khali|accentMode|density|swingTicks)['"]/);
+    const engine = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/engine.ts'), 'utf8');
+    expect(engine).not.toMatch(/playVoice|DRUM_SYNTH|case 'kick'|applyEnvelope/);
+    expect(engine).toMatch(/createBufferSource/);
+    expect(engine).toMatch(/SAMPLE_VARIANTS/);
   });
 });

@@ -34,6 +34,7 @@ import {
   validateGroove,
   validateMeter,
 } from './audio/presets';
+import { SAMPLE_KIT_VERSION, SAMPLE_VARIANTS } from './audio/sampleManifest';
 
 /* ------------------------------------------------------------------ */
 /* Shared guards                                                      */
@@ -135,7 +136,9 @@ export function parseGrooveObject(raw: unknown, meter: Meter): Groove {
     return stepHits.map((hit, hitIndex) => {
       if (!isRecord(hit)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} must be an object.`);
       if (!isLaneId(hit.lane)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} has an invalid lane.`);
-      if (!isVoiceId(hit.voice)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} has an invalid voice.`);
+      if (!isVoiceId(hit.voice) || !SAMPLE_VARIANTS[hit.voice]) {
+        throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} has an invalid voice or sample variant.`);
+      }
       if (VOICE_INFO[hit.voice].lane !== hit.lane) {
         throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1}: voice "${hit.voice}" does not belong to lane "${hit.lane}".`);
       }
@@ -211,6 +214,7 @@ export function buildProjectFile(studio: PersistedStudioState): ProjectFile {
     kind: 'polyrhythm-jam-project',
     schemaVersion: PROJECT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
+    sampleKitVersion: SAMPLE_KIT_VERSION,
     studio: deepClone(studio),
   };
 }
@@ -256,12 +260,13 @@ export const GM_DRUM_NOTES: Record<VoiceId, number> = {
   hatOpen: 46,
   hatPedal: 44,
   crash: 49,
+  ride: 51,
   rideBell: 53,
   highTom: 50,
   lowTom: 45,
-  shaker: 82,
+  tambourine: 54,
   cowbell: 56,
-  claves: 75,
+  clap: 39,
 };
 
 interface MidiEvent {

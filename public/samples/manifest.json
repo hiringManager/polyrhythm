@@ -1,0 +1,178 @@
+{
+  "version": "avl-red-zeppelin-cc-by-sa-v1",
+  "name": "AVL Drumkits - Red Zeppelin",
+  "author": "Glen MacArthur",
+  "license": "CC-BY-SA-3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": "https://github.com/studiorack/avl-drumkits",
+  "variants": [
+    {
+      "id": "kick",
+      "label": "Kick",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/kick_v1.wav",
+        "samples/kit/kick_v2.wav",
+        "samples/kit/kick_v3.wav",
+        "samples/kit/kick_v4.wav",
+        "samples/kit/kick_v5.wav"
+      ]
+    },
+    {
+      "id": "snare",
+      "label": "Snare",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/snare_v1.wav",
+        "samples/kit/snare_v2.wav",
+        "samples/kit/snare_v3.wav",
+        "samples/kit/snare_v4.wav",
+        "samples/kit/snare_v5.wav"
+      ]
+    },
+    {
+      "id": "crossStick",
+      "label": "Cross-stick",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/crossStick_v1.wav",
+        "samples/kit/crossStick_v2.wav",
+        "samples/kit/crossStick_v3.wav",
+        "samples/kit/crossStick_v4.wav",
+        "samples/kit/crossStick_v5.wav"
+      ]
+    },
+    {
+      "id": "hatClosed",
+      "label": "Closed hi-hat",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/hatClosed_v1.wav",
+        "samples/kit/hatClosed_v2.wav",
+        "samples/kit/hatClosed_v3.wav",
+        "samples/kit/hatClosed_v4.wav",
+        "samples/kit/hatClosed_v5.wav"
+      ]
+    },
+    {
+      "id": "hatOpen",
+      "label": "Open hi-hat",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/hatOpen_v1.wav",
+        "samples/kit/hatOpen_v2.wav",
+        "samples/kit/hatOpen_v3.wav",
+        "samples/kit/hatOpen_v4.wav",
+        "samples/kit/hatOpen_v5.wav"
+      ]
+    },
+    {
+      "id": "hatPedal",
+      "label": "Pedal hi-hat",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/hatPedal_v1.wav",
+        "samples/kit/hatPedal_v2.wav",
+        "samples/kit/hatPedal_v3.wav",
+        "samples/kit/hatPedal_v4.wav",
+        "samples/kit/hatPedal_v5.wav"
+      ]
+    },
+    {
+      "id": "crash",
+      "label": "Crash cymbal",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/crash_v1.wav",
+        "samples/kit/crash_v2.wav",
+        "samples/kit/crash_v3.wav",
+        "samples/kit/crash_v4.wav",
+        "samples/kit/crash_v5.wav"
+      ]
+    },
+    {
+      "id": "ride",
+      "label": "Ride cymbal",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/ride_v1.wav",
+        "samples/kit/ride_v2.wav",
+        "samples/kit/ride_v3.wav",
+        "samples/kit/ride_v4.wav",
+        "samples/kit/ride_v5.wav"
+      ]
+    },
+    {
+      "id": "rideBell",
+      "label": "Ride bell",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/rideBell_v1.wav",
+        "samples/kit/rideBell_v2.wav",
+        "samples/kit/rideBell_v3.wav",
+        "samples/kit/rideBell_v4.wav",
+        "samples/kit/rideBell_v5.wav"
+      ]
+    },
+    {
+      "id": "highTom",
+      "label": "High tom",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/highTom_v1.wav",
+        "samples/kit/highTom_v2.wav",
+        "samples/kit/highTom_v3.wav",
+        "samples/kit/highTom_v4.wav",
+        "samples/kit/highTom_v5.wav"
+      ]
+    },
+    {
+      "id": "lowTom",
+      "label": "Low tom",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/lowTom_v1.wav",
+        "samples/kit/lowTom_v2.wav",
+        "samples/kit/lowTom_v3.wav",
+        "samples/kit/lowTom_v4.wav",
+        "samples/kit/lowTom_v5.wav"
+      ]
+    },
+    {
+      "id": "tambourine",
+      "label": "Tambourine",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/tambourine_v1.wav",
+        "samples/kit/tambourine_v2.wav",
+        "samples/kit/tambourine_v3.wav",
+        "samples/kit/tambourine_v4.wav",
+        "samples/kit/tambourine_v5.wav"
+      ]
+    },
+    {
+      "id": "cowbell",
+      "label": "Cowbell",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/cowbell_v1.wav",
+        "samples/kit/cowbell_v2.wav",
+        "samples/kit/cowbell_v3.wav",
+        "samples/kit/cowbell_v4.wav",
+        "samples/kit/cowbell_v5.wav"
+      ]
+    },
+    {
+      "id": "clap",
+      "label": "Hand clap",
+      "family": "AVL Drumkits - Red Zeppelin",
+      "files": [
+        "samples/kit/clap_v1.wav",
+        "samples/kit/clap_v2.wav",
+        "samples/kit/clap_v3.wav",
+        "samples/kit/clap_v4.wav",
+        "samples/kit/clap_v5.wav"
+      ]
+    }
+  ]
+}

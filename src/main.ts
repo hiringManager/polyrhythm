@@ -268,24 +268,39 @@ function scheduleSave(): void {
 /* ------------------------------------------------------------------ */
 
 let audioStatus: EngineStatus = 'locked';
+let audioStatusDetail = '';
 let lastAudioErrorAt = 0;
 
 const AUDIO_STATUS_LABELS: Record<EngineStatus, string> = {
   locked: 'Audio locked — press Play',
+  loading: 'Loading drum kit…',
   ready: 'Audio ready',
   suspended: 'Audio suspended — press Play',
   error: 'Audio unavailable',
 };
 
 function renderAudioStatus(): void {
-  audioStatusEl.classList.remove('is-ready', 'is-locked', 'is-error', 'is-suspended');
-  const tone = audioStatus === 'ready' ? 'is-ready' : audioStatus === 'error' ? 'is-error' : audioStatus === 'suspended' ? 'is-suspended' : 'is-locked';
+  audioStatusEl.classList.remove('is-ready', 'is-locked', 'is-loading', 'is-error', 'is-suspended');
+  const tone =
+    audioStatus === 'ready'
+      ? 'is-ready'
+      : audioStatus === 'error'
+        ? 'is-error'
+        : audioStatus === 'loading'
+          ? 'is-loading'
+          : audioStatus === 'suspended'
+            ? 'is-suspended'
+            : 'is-locked';
   audioStatusEl.classList.add(tone);
-  audioStatusTextEl.textContent = AUDIO_STATUS_LABELS[audioStatus];
+  audioStatusTextEl.textContent =
+    (audioStatus === 'loading' || audioStatus === 'error') && audioStatusDetail
+      ? audioStatusDetail
+      : AUDIO_STATUS_LABELS[audioStatus];
 }
 
-function onEngineStatus(status: EngineStatus): void {
+function onEngineStatus(status: EngineStatus, detail?: string): void {
   audioStatus = status;
+  audioStatusDetail = detail ?? '';
   renderAudioStatus();
   if (engine.transportState !== 'playing') renderIdleTransportReadout();
 }

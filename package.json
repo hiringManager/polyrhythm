@@ -1,15 +1,16 @@
 {
   "name": "polyrhythm-drum-studio",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
-  "description": "Offline fusion and prog rock drum studio: 27 multi-bar grooves across 24 time signatures with a synthesized drum kit, one global tempo, an optional polyrhythm generator, practice drone and JSON/MIDI export.",
+  "description": "Offline fusion and prog rock drum studio: 27 multi-bar grooves across 24 time signatures, a five-layer sampled acoustic kit (AVL Drumkits Red Zeppelin, CC-BY-SA 3.0), one global tempo, an optional polyrhythm generator, practice drone and JSON/MIDI export.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "samples": "python scripts/prepare_samples.py"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

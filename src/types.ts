@@ -11,14 +11,32 @@ export const VOICES = [
   'hatOpen',
   'hatPedal',
   'crash',
+  'ride',
   'rideBell',
   'highTom',
   'lowTom',
-  'shaker',
+  'tambourine',
   'cowbell',
-  'claves',
+  'clap',
 ] as const;
 export type VoiceId = (typeof VOICES)[number];
+
+export interface SampleLayerFile {
+  rr: number;
+  file: string;
+  seconds: number;
+}
+
+export interface SampleVariantDef {
+  id: string;
+  lane: LaneId;
+  label: string;
+  family: string;
+  gain: number;
+  chokeGroup: string | null;
+  /** layers[velocityLayer][roundRobin] — never empty. */
+  layers: SampleLayerFile[][];
+}
 
 export type BeatUnit = 4 | 8 | 16;
 
@@ -107,7 +125,7 @@ export interface ScheduledStep {
 
 export type TransportStateName = 'stopped' | 'playing' | 'paused';
 
-export type EngineStatus = 'locked' | 'ready' | 'suspended' | 'error';
+export type EngineStatus = 'locked' | 'loading' | 'ready' | 'suspended' | 'error';
 
 export interface PersistedStudioState {
   version: 2;
@@ -125,6 +143,8 @@ export interface ProjectFile {
   kind: 'polyrhythm-jam-project';
   schemaVersion: typeof PROJECT_SCHEMA_VERSION;
   exportedAt: string;
+  /** Version of the bundled acoustic sample kit (AVL Drumkits Red Zeppelin conversions). */
+  sampleKitVersion: string;
   studio: PersistedStudioState;
 }
 
