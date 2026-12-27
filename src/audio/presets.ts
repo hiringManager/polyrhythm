@@ -24,6 +24,10 @@ export const MIN_BPM = 40;
 export const MAX_BPM = 220;
 /** The one default tempo. Tempo is global and only ever changed by the user. */
 export const DEFAULT_BPM = 100;
+/** Swing range: 50% straight, 66% triplet swing, 75% hard 16th swing. */
+export const MIN_SWING = 50;
+export const MAX_SWING = 75;
+export const DEFAULT_SWING = 50;
 
 /** Authored dynamics levels. Velocity only scales level/brightness — never pitch, filters or decay. */
 export const VELOCITY = {
@@ -111,6 +115,29 @@ export function cycleQuarterBeats(meter: Meter, steps: number = meter.stepsPerCy
 export function clampBpm(bpm: number): number {
   if (!Number.isFinite(bpm)) return DEFAULT_BPM;
   return Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(bpm)));
+}
+
+/** Round and clamp swing to the single global 50–75% range. */
+export function clampSwing(swing: number): number {
+  if (!Number.isFinite(swing)) return DEFAULT_SWING;
+  return Math.max(MIN_SWING, Math.min(MAX_SWING, Math.round(swing)));
+}
+
+/**
+ * Duration from one grid step to the next with global swing applied.
+ * Steps are paired within each bar (0–1, 2–3, …): the first of the pair owns
+ * `2 × step × ratio` of the pair and the second owns the rest, so every
+ * two-step pair keeps its exact straight duration. Odd-length bars leave their
+ * last step unswung so bar downbeats never move.
+ */
+export function swingGapSeconds(meter: Meter, bpm: number, swing: number, step: number): number {
+  const straight = stepDurationSeconds(meter, bpm);
+  const ratio = clampSwing(swing) / 100;
+  const barLen = meter.stepsPerCycle;
+  if (ratio <= 0.5001 || barLen <= 1) return straight;
+  const local = ((step % barLen) + barLen) % barLen;
+  if (local % 2 === 0) return local + 1 < barLen ? straight * 2 * ratio : straight;
+  return straight * 2 * (1 - ratio);
 }
 
 /** MIDI velocity (1..127) from an authored dynamic level. */

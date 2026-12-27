@@ -5,16 +5,20 @@ import {
   BUILTIN_GROOVES,
   BUILTIN_METERS,
   DEFAULT_BPM,
+  DEFAULT_SWING,
   LANE_INFO,
   MAX_BPM,
   MAX_METER_STEPS,
   MAX_PHRASE_BARS,
+  MAX_SWING,
   MIN_BPM,
+  MIN_SWING,
   RATIO_OPTIONS,
   VELOCITY,
   VOICE_INFO,
   choosePolySubdivision,
   clampBpm,
+  clampSwing,
   cloneGroove,
   cloneMeter,
   createBasicGroove,
@@ -33,6 +37,7 @@ import {
   parseMeterDraft,
   stepDurationSeconds,
   stepTicks,
+  swingGapSeconds,
   validateGroove,
   validateMeter,
   wasMeterCustomised,
@@ -964,6 +969,122 @@ describe('Standard MIDI File export (24 PPQN)', () => {
     perc.hitsByStep[5].push({ lane: 'perc', voice: 'clap', velocity: 0.5 });
     const percParsed = parseTrack(buildMidiFile(getBuiltinMeter('meter-44')!, perc, { bpm: 100 }));
     for (const note of [54, 56, 39]) expect(percParsed.noteOns.some((event) => event.note === note), `note ${note}`).toBe(true);
+  });
+});
+
+describe('global swing, simplified pattern info and pattern editor', () => {
+  it('clamps global swing to 50–75% and defaults to straight', () => {
+    expect([MIN_SWING, MAX_SWING, DEFAULT_SWING]).toEqual([50, 75, 50]);
+    expect(clampSwing(Number.NaN)).toBe(50);
+    expect(clampSwing(10)).toBe(50);
+    expect(clampSwing(49.4)).toBe(50);
+    expect(clampSwing(66.4)).toBe(66);
+    expect(clampSwing(99)).toBe(75);
+    expect(createDefaultStudioState().swing).toBe(50);
+  });
+
+  it('delays only the second 16th of each pair inside a bar and leaves bar downbeats on time', () => {
+    const meter44 = getBuiltinMeter('meter-44')!;
+    const straight = stepDurationSeconds(meter44, 100);
+    for (let step = 0; step < 16; step += 1) {
+      expect(swingGapSeconds(meter44, 100, 50, step)).toBeCloseTo(straight, 10);
+    }
+    // 66% swing: long-short pairs; two steps still sum to exactly two straight steps.
+    expect(swingGapSeconds(meter44, 100, 66, 0)).toBeCloseTo(straight * 2 * 0.66, 10);
+    expect(swingGapSeconds(meter44, 100, 66, 1)).toBeCloseTo(straight * 2 * 0.34, 10);
+    expect(swingGapSeconds(meter44, 100, 66, 0) + swingGapSeconds(meter44, 100, 66, 1)).toBeCloseTo(straight * 2, 10);
+    expect(swingGapSeconds(meter44, 100, 75, 6)).toBeCloseTo(straight * 1.5, 10);
+    expect(swingGapSeconds(meter44, 100, 75, 7)).toBeCloseTo(straight * 0.5, 10);
+    // Odd-length 5/16 bar: the last (unpaired) 16th stays straight so the next bar downbeat is on time.
+    const meter516 = getBuiltinMeter('meter-516')!;
+    const step516 = stepDurationSeconds(meter516, 100);
+    expect(swingGapSeconds(meter516, 100, 66, 4)).toBeCloseTo(step516, 10);
+    const barTotal = [0, 1, 2, 3, 4].reduce((sum, step) => sum + swingGapSeconds(meter516, 100, 66, step), 0);
+    expect(barTotal).toBeCloseTo(step516 * 5, 10);
+    // 2-bar 5/16 phrase: bar 2 downbeat (step 5, even bar-local slot) starts a fresh pair.
+    expect(swingGapSeconds(meter516, 100, 66, 5)).toBeCloseTo(step516 * 2 * 0.66, 10);
+  });
+
+  it('persists global swing, defaults legacy saved states to straight, and validates the range', () => {
+    const studio = createDefaultStudioState();
+    studio.swing = 66;
+    const parsed = parseProjectFile(serializeProject(studio));
+    expect(parsed.studio.swing).toBe(66);
+    const exported = JSON.parse(serializeProject(studio)) as { studio: Record<string, unknown> };
+    expect(exported.studio.swing).toBe(66);
+    // Older v4 files/saves without swing load straight.
+    const legacy = JSON.parse(serializeProject(studio)) as { studio: Record<string, unknown> };
+    delete legacy.studio.swing;
+    expect(parseProjectFile(JSON.stringify(legacy)).studio.swing).toBe(50);
+    expect(parseStoredStudio(JSON.stringify(legacy.studio))?.swing).toBe(50);
+    const bad = JSON.parse(serializeProject(studio)) as { studio: Record<string, unknown> };
+    bad.studio.swing = 90;
+    expect(() => parseProjectFile(JSON.stringify(bad))).toThrow(/swing/i);
+  });
+
+  it('applies swing to MIDI export onsets without moving bar downbeats or changing phrase length', () => {
+    const meter = getBuiltinMeter('meter-44')!;
+    const groove = getBuiltinGroove('fusion-44-pocket')!;
+    const straight = parseTrack(buildMidiFile(meter, groove, { bpm: 100 }));
+    const swung = parseTrack(buildMidiFile(meter, groove, { bpm: 100, swing: 66 }));
+    expect(swung.endTick).toBe(straight.endTick);
+    // Even 16ths (kick 1, snare 4, kick 2& …) never move.
+    expect(swung.noteOns.filter((e) => e.note === 36).map((e) => e.tick)).toEqual([0, 36, 60, 96, 132, 156]);
+    expect(swung.noteOns.filter((e) => e.note === 38).map((e) => e.tick)[0]).toBe(24);
+    // Odd 16ths shift by +2 ticks at 66% (straight ticks: step1=6, step7=42, step9=54).
+    const ghostHatVel = Math.round(0.32 * 127);
+    expect(straight.noteOns.find((e) => e.note === 42 && e.velocity === ghostHatVel)?.tick).toBe(6);
+    expect(swung.noteOns.find((e) => e.note === 42 && e.velocity === ghostHatVel)?.tick).toBe(8);
+    expect(straight.noteOns.filter((e) => e.note === 38 && e.velocity === midiVelocity(VELOCITY.ghost)).map((e) => e.tick).slice(0, 3)).toEqual([42, 54, 90]);
+    expect(swung.noteOns.filter((e) => e.note === 38 && e.velocity === midiVelocity(VELOCITY.ghost)).map((e) => e.tick).slice(0, 3)).toEqual([44, 56, 92]);
+    // 5/16: kicks sit on even bar-local slots and bar 2's downbeat stays on tick 30; ghost hats (odd 16ths) shift +2.
+    const meter516 = getBuiltinMeter('meter-516')!;
+    const groove516 = getBuiltinGroove('prog-516-burst')!;
+    const swung516 = parseTrack(buildMidiFile(meter516, groove516, { bpm: 100, swing: 66 }));
+    expect(swung516.noteOns.filter((e) => e.note === 36).map((e) => e.tick)).toEqual([0, 12, 24, 30, 42]);
+    expect(swung516.noteOns.filter((e) => e.note === 42 && e.velocity === ghostHatVel).map((e) => e.tick)).toEqual([8, 38]);
+  });
+
+  it('removes per-pattern prose from the info block and wires the swing control at the top', () => {
+    const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    const start = mainSource.indexOf('function renderGrooveInfo(): void {');
+    const end = mainSource.indexOf('\n}\n', start);
+    const body = mainSource.slice(start, end);
+    expect(body).toContain('Grouping');
+    expect(body).toContain('Steps');
+    expect(body).not.toContain('groove.description');
+    expect(body).not.toContain('groove.counting');
+    expect(body).not.toContain('groove.style');
+    expect(body).not.toContain('groove-badges');
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    expect(html).toContain('id="swing-slider"');
+    expect(html).toContain('min="50" max="75"');
+    expect(html.indexOf('id="swing-slider"')).toBeLessThan(html.indexOf('id="grid-scroll"'));
+    expect(html).not.toContain('id="editor-name"');
+    expect(html).toContain('Groups in pulses');
+    expect(html).toContain('Pulse note');
+    expect(html).toContain('Instrument lane');
+    expect(mainSource).toContain('function setSwing(next: number): void');
+    expect(mainSource).toContain('swingGapSeconds(studio.meter, studio.bpm, studio.swing, currentPlayheadStep)');
+    expect(mainSource).toContain('swing: studio.swing');
+    const engineSource = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/engine.ts'), 'utf8');
+    expect(engineSource).toContain('swingGapSeconds(meter, bpm, swing, step)');
+    expect(engineSource).toContain("this.pattern.swing");
+  });
+
+  it('keeps the redesigned meter editor on pulse groups instead of raw cells', () => {
+    expect(parseMeterDraft({ name: '5/4 — 3+2', beatUnit: 4, subdivision: 4, groupsText: '12+8' }).errors).toEqual([]);
+    // 3+2 pulses × 4 cells per quarter pulse = 12+8 cells; 2+2+3 × 2 cells per eighth = 4+4+6.
+    const five = parseMeterDraft({ name: '5/4 — 3+2', beatUnit: 4, subdivision: 4, groupsText: [3, 2].map((p) => p * 4).join('+') });
+    expect(five.errors).toEqual([]);
+    expect(five.meter!.groups).toEqual([12, 8]);
+    const seven = parseMeterDraft({ name: '7/8 — 2+2+3', beatUnit: 8, subdivision: 2, groupsText: [2, 2, 3].map((p) => p * 2).join('+') });
+    expect(seven.errors).toEqual([]);
+    expect(seven.meter!.groups).toEqual([4, 4, 6]);
+    const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    expect(mainSource).toContain('function parsePulseGroupsInput');
+    expect(mainSource).toContain('pulses.map((value) => value * division).join');
+    expect(mainSource).toContain('setSubdivisionOptions(editorBeatUnitValue(), null)');
   });
 });
 

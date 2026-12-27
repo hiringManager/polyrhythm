@@ -23,8 +23,7 @@ import {
   LOOKAHEAD_MS,
   SCHEDULER_INTERVAL_MS,
   cycleDurationSeconds,
-  secondsPerTick,
-  stepTicks,
+  swingGapSeconds,
 } from './presets';
 import { SAMPLE_VARIANTS } from './sampleManifest';
 
@@ -80,12 +79,14 @@ export const VOICE_PAN: Record<VoiceId, number> = {
 /** Room reverb send level for the drum bus (kept low: the kit already has room). */
 export const DRUM_REVERB_SEND = 0.05;
 
+// Root + fifth + octave with paired saw/triangle layers so the brightness filter has real harmonics to shape.
 const DRONE_VOICES: Array<{ ratio: number; type: OscillatorType; detune: number; pan: number; gain: number }> = [
-  { ratio: 1, type: 'triangle', detune: -4, pan: -0.55, gain: 0.2 },
-  { ratio: 1, type: 'sawtooth', detune: 4, pan: 0.55, gain: 0.085 },
-  { ratio: 1.5, type: 'triangle', detune: 3, pan: 0.45, gain: 0.16 },
-  { ratio: 1.5, type: 'sawtooth', detune: -4, pan: -0.45, gain: 0.07 },
-  { ratio: 2, type: 'sine', detune: 0, pan: 0, gain: 0.055 },
+  { ratio: 1, type: 'sawtooth', detune: -5, pan: -0.55, gain: 0.115 },
+  { ratio: 1, type: 'triangle', detune: 5, pan: 0.55, gain: 0.18 },
+  { ratio: 1.5, type: 'sawtooth', detune: 4, pan: 0.42, gain: 0.1 },
+  { ratio: 1.5, type: 'triangle', detune: -4, pan: -0.42, gain: 0.14 },
+  { ratio: 2, type: 'triangle', detune: 0, pan: 0.08, gain: 0.1 },
+  { ratio: 2, type: 'sawtooth', detune: 7, pan: -0.12, gain: 0.045 },
 ];
 
 function clamp(value: number, min: number, max: number): number {
@@ -484,7 +485,7 @@ export class JamEngine {
     const lowpass = ctx.createBiquadFilter();
     lowpass.type = 'lowpass';
     lowpass.frequency.value = this.brightnessHz();
-    lowpass.Q.value = 0.6;
+    lowpass.Q.value = 1.1;
     const lfoGain = ctx.createGain();
     lfoGain.gain.value = 1;
     const duckGain = ctx.createGain();
@@ -562,11 +563,13 @@ export class JamEngine {
 
   private lfoRate(): number {
     const cycle = cycleDurationSeconds(this.pattern.meter, this.pattern.bpm, this.totalSteps());
-    return clamp(1 / Math.max(0.25, cycle), 0.04, 8);
+    // Two audible swells per phrase so the LFO is felt even on long, slow phrases.
+    return clamp(2 / Math.max(0.25, cycle), 0.12, 6);
   }
 
   private brightnessHz(): number {
-    return 520 + clamp(this.droneSettings.brightness, 0, 1) * 2700;
+    const brightness = clamp(this.droneSettings.brightness, 0, 1);
+    return 240 + brightness * 5600;
   }
 
   private applyDroneSettings(immediate = false): void {
@@ -583,9 +586,19 @@ export class JamEngine {
     const cutoff = this.brightnessHz();
     graph.lowpass.frequency.setTargetAtTime(cutoff, now, 0.06);
     const depth = clamp(drone.lfoDepth, 0, 1);
-    graph.lfoAmpDepth.gain.setTargetAtTime(depth * 0.16, now, 0.06);
-    graph.lfoFilterDepth.gain.setTargetAtTime(depth * cutoff * 0.22, now, 0.06);
+    if (depth <= 0.001) {
+      graph.lfoGain.gain.setTargetAtTime(1, now, 0.06);
+      graph.lfoAmpDepth.gain.setTargetAtTime(0, now, 0.06);
+      graph.lfoFilterDepth.gain.setTargetAtTime(0, now, 0.06);
+    } else {
+      // Tremolo and filter movement are both driven from the same LFO: up to a ~90% volume swell and +-72% cutoff sweep.
+      const tremolo = depth * 0.46;
+      graph.lfoGain.gain.setTargetAtTime(1 - tremolo, now, 0.06);
+      graph.lfoAmpDepth.gain.setTargetAtTime(tremolo, now, 0.06);
+      graph.lfoFilterDepth.gain.setTargetAtTime(depth * cutoff * 0.72, now, 0.06);
+    }
     if (this.lfoOsc) this.lfoOsc.frequency.setTargetAtTime(this.lfoRate(), now, 0.08);
+    if (clamp(drone.duckDepth, 0, 0.8) <= 0.001) graph.duckGain.gain.setTargetAtTime(1, now, 0.04);
   }
 
   private scheduleDroneDuck(when: number): void {
@@ -593,8 +606,10 @@ export class JamEngine {
     const depth = this.droneSettings.enabled ? clamp(this.droneSettings.duckDepth, 0, 0.8) : 0;
     if (depth <= 0.001) return;
     const gain = this.droneNodes.duckGain.gain;
-    gain.setTargetAtTime(1 - depth, when, 0.008);
-    gain.setTargetAtTime(1, when + 0.07, 0.055);
+    // Clear any pending recovery before the new dip so rapid kicks pump instead of fighting each other.
+    gain.cancelScheduledValues(when);
+    gain.setTargetAtTime(1 - depth, when, 0.006);
+    gain.setTargetAtTime(1, when + 0.11, 0.085);
   }
 
   /* ----------------------------- scheduler ----------------------------- */
@@ -624,7 +639,7 @@ export class JamEngine {
   }
 
   private makeStructureKey(groove: Groove, meter: Meter): string {
-    return `${groove.hitsByStep.length}:${meter.subdivision}:${meter.beatUnit}`;
+    return `${groove.hitsByStep.length}:${meter.stepsPerCycle}:${meter.subdivision}:${meter.beatUnit}`;
   }
 
   private restartPlayingFromZero(): void {
@@ -649,8 +664,8 @@ export class JamEngine {
     const steps = groove.hitsByStep.length;
     if (!Number.isInteger(steps) || steps <= 0) return;
 
-    // One global tempo: every step is exactly stepTicks × secondsPerTick(bpm) apart.
-    const stepSeconds = stepTicks(meter) * secondsPerTick(bpm);
+    // One global tempo; the global swing setting shifts only the second 16th of each pair within a bar.
+    const swing = this.pattern.swing;
     const lookahead = LOOKAHEAD_MS / 1000;
 
     // If the tab was throttled or the machine stalled, drop missed time rather than firing a catch-up burst.
@@ -675,7 +690,7 @@ export class JamEngine {
       if (eventTime >= now - 0.005) {
         this.scheduleStep(step, cycle, eventTime);
       }
-      this.gridTime += stepSeconds;
+      this.gridTime += swingGapSeconds(meter, bpm, swing, step);
     }
   }
 

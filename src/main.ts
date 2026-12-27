@@ -16,11 +16,11 @@ import {
   VOICE_INFO,
   barGroupLayout,
   clampBpm,
+  clampSwing,
   cloneGroove,
   cloneMeter,
   createBasicGroove,
   cycleDurationSeconds,
-  cycleQuarterBeats,
   deepClone,
   formatNumber,
   getBuiltinGroove,
@@ -35,6 +35,7 @@ import {
   meterToDraft,
   parseMeterDraft,
   stepTicks,
+  swingGapSeconds,
   wasMeterCustomised,
 } from './audio/presets';
 import {
@@ -93,6 +94,9 @@ const bpmDown = byId<HTMLButtonElement>('bpm-down');
 const bpmUp = byId<HTMLButtonElement>('bpm-up');
 const bpmTap = byId<HTMLButtonElement>('bpm-tap');
 const bpmSlider = byId<HTMLInputElement>('bpm-slider');
+const swingSlider = byId<HTMLInputElement>('swing-slider');
+const swingOutput = byId<HTMLOutputElement>('swing-output');
+const swingHint = byId<HTMLSpanElement>('swing-hint');
 const masterVolume = byId<HTMLInputElement>('master-volume');
 const masterOutput = byId<HTMLOutputElement>('master-output');
 const transportReadout = byId<HTMLElement>('transport-readout');
@@ -121,8 +125,8 @@ const laneGrid = byId<HTMLDivElement>('lane-grid');
 const editPattern = byId<HTMLDetailsElement>('edit-pattern');
 const addLaneSelect = byId<HTMLSelectElement>('add-lane-select');
 const addLaneBtn = byId<HTMLButtonElement>('add-lane-btn');
+const addLaneHint = byId<HTMLParagraphElement>('add-lane-hint');
 const meterForm = byId<HTMLFormElement>('meter-form');
-const editorName = byId<HTMLInputElement>('editor-name');
 const editorBeatUnit = byId<HTMLSelectElement>('editor-beat-unit');
 const editorSubdivision = byId<HTMLSelectElement>('editor-subdivision');
 const editorGroups = byId<HTMLInputElement>('editor-groups');
@@ -416,6 +420,7 @@ function enginePattern(): EnginePattern {
     meter: studio.meter,
     groove: studio.groove,
     bpm: studio.bpm,
+    swing: studio.swing,
     masterVolume: studio.masterVolume,
   };
 }
@@ -563,26 +568,11 @@ function renderGrooveInfo(): void {
   const groove = studio.groove;
   const totalSteps = grooveLength(groove);
   const tick = stepTicks(meter);
-  const beats = cycleQuarterBeats(meter, totalSteps);
-  const seconds = cycleDurationSeconds(meter, studio.bpm, totalSteps);
   const edited = isGrooveEdited(groove);
-  const badges: string[] = [];
-  badges.push(`<span class="badge">${escapeHtml(groove.style || 'Groove')}</span>`);
-  badges.push(`<span class="badge badge-teal">${escapeHtml(groove.name.includes(meter.metricLabel) ? groove.name : meter.metricLabel)}</span>`);
-  badges.push(`<span class="badge">${groove.bars}-bar phrase · ${totalSteps} steps</span>`);
-  if (edited) badges.push('<span class="badge badge-edited">edited</span>');
   grooveInfo.innerHTML = `
-    <div>
-      <div class="groove-badges">${badges.join('')}</div>
-      <h3>${escapeHtml(groove.name)}</h3>
-      <p>${escapeHtml(groove.description)}</p>
-      <p class="groove-counting"><strong>Counting</strong>${escapeHtml(groove.counting)}</p>
-    </div>
     <ul class="groove-meta-list">
       <li><span>Grouping</span> <strong>${escapeHtml(meter.metricLabel)}</strong> · ${escapeHtml(describeGrouping(meter))}</li>
-      <li><span>Grid</span> <strong>${totalSteps} steps</strong> · ${groove.bars} × ${meter.stepsPerCycle} · ${meter.subdivision} cell${meter.subdivision === 1 ? '' : 's'}/pulse · ${tick} ticks/step (${PPQN} PPQN)</li>
-      <li><span>Phrase length</span> <strong>${formatNumber(beats)} quarter beats</strong> · ${seconds.toFixed(2)} s at ${studio.bpm} BPM</li>
-      <li><span>Voices</span> <strong>${escapeHtml(groove.lanes.map((lane) => LANE_INFO[lane].label).join(' + '))}</strong></li>
+      <li><span>Steps</span> <strong>${totalSteps}</strong> · ${groove.bars} bar${groove.bars === 1 ? '' : 's'} × ${meter.stepsPerCycle} · ${meter.subdivision} cell${meter.subdivision === 1 ? '' : 's'}/pulse · ${tick} ticks/step${edited ? ' · edited' : ''}</li>
     </ul>
   `;
   resetGrooveBtn.disabled = Boolean(getBuiltinGroove(groove.id)) && !edited;
@@ -599,10 +589,8 @@ let stepElements: HTMLElement[][] = [];
 let sheetStepElements: SVGElement[][] = [];
 let sheetHighlightEls: SVGElement[] = [];
 let patternView: 'sequencer' | 'sheet' = 'sequencer';
-const DEFAULT_GRID_HELP =
-  'Each column is a 16th-note step. Brighter cells are played harder; dim cells are ghost notes; tall bars mark the start of each bar.';
-const SHEET_GRID_HELP =
-  'Sheet view (test feature): a read-only staff-notation rendering of this phrase. Switch back to Sequencer to edit hits; Reset groove and tempo still apply here.';
+const DEFAULT_GRID_HELP = 'Each column is one grid step. Dim cells are ghost notes.';
+const SHEET_GRID_HELP = 'Sheet view (test): read-only staff notation. Switch back to Sequencer to edit hits.';
 /** Never squeeze a step column below this width: long phrases scroll instead of letting numbers collide. */
 const MIN_CELL_SIZE = 24;
 const MAX_CELL_SIZE = 54;
@@ -795,17 +783,19 @@ function toggleCell(step: number, lane: LaneId, clearOnly: boolean): void {
 function renderAddLaneOptions(): void {
   const missing = LANE_ORDER.filter((lane) => !studio.groove.lanes.includes(lane));
   if (missing.length === 0) {
-    populateSelect(addLaneSelect, [{ value: '', label: 'All lanes shown' }]);
+    populateSelect(addLaneSelect, [{ value: '', label: 'All six lanes are shown' }]);
     addLaneSelect.disabled = true;
     addLaneBtn.disabled = true;
+    addLaneHint.textContent = 'Every instrument lane is already on the grid.';
     return;
   }
   addLaneSelect.disabled = false;
   addLaneBtn.disabled = false;
+  addLaneHint.textContent = 'Adds an empty row to the grid; click its cells to place hits.';
   const previous = addLaneSelect.value;
   populateSelect(
     addLaneSelect,
-    missing.map((lane) => ({ value: lane, label: `${LANE_INFO[lane].label} · ${VOICE_INFO[LANE_INFO[lane].defaultVoice].label}` })),
+    missing.map((lane) => ({ value: lane, label: `${LANE_INFO[lane].label} — ${VOICE_INFO[LANE_INFO[lane].defaultVoice].label} by default` })),
   );
   if (missing.includes(previous as LaneId)) addLaneSelect.value = previous;
 }
@@ -987,24 +977,73 @@ function resetCurrentGroove(): void {
 /* Meter & group editor                                               */
 /* ------------------------------------------------------------------ */
 
+function cellNoteName(ticks: number): string {
+  switch (ticks) {
+    case 24: return 'Quarter notes';
+    case 12: return '8th notes';
+    case 8: return '8th-note triplets';
+    case 6: return '16th notes';
+    case 4: return '16th-note triplets';
+    case 3: return '32nd notes';
+    case 2: return '32nd-note triplets';
+    case 1: return '64th notes';
+    default: return `${ticks}-tick grid`;
+  }
+}
+
 function setSubdivisionOptions(beatUnit: BeatUnit, desired: number | null): void {
   const options = SUBDIVISION_OPTIONS[beatUnit] ?? SUBDIVISION_OPTIONS[4];
   const fallback = beatUnit === 4 ? 4 : beatUnit === 8 ? 2 : 1;
   const selected = desired !== null && options.includes(desired) ? desired : options.includes(fallback) ? fallback : options[0];
-  populateSelect(editorSubdivision, options.map((value) => ({ value: String(value), label: String(value) })));
+  populateSelect(
+    editorSubdivision,
+    options.map((value) => {
+      const ticks = (PPQN * 4) / (beatUnit * value);
+      return { value: String(value), label: `${cellNoteName(ticks)} · ${value} per pulse` };
+    }),
+  );
   editorSubdivision.value = String(selected);
 }
 
+/** Groups are typed in pulses (for example 3+2) — much easier than raw grid cells. */
+function parsePulseGroupsInput(text: string): number[] | null {
+  const parts = text.split('+').map((part) => part.trim());
+  if (parts.length === 0 || parts.some((part) => !/^\d+$/.test(part))) return null;
+  const pulses = parts.map(Number);
+  if (pulses.some((value) => !Number.isInteger(value) || value < 1)) return null;
+  return pulses;
+}
+
+function editorBeatUnitValue(): BeatUnit {
+  const value = Number(editorBeatUnit.value);
+  return ([4, 8, 16] as number[]).includes(value) ? (value as BeatUnit) : 4;
+}
+
+function editorMeterDraft(): { beatUnit: BeatUnit; division: number; pulses: number[]; name: string; groupsText: string } | null {
+  const beatUnit = editorBeatUnitValue();
+  const divisionValue = Number(editorSubdivision.value);
+  const division = Number.isFinite(divisionValue) && divisionValue > 0 ? divisionValue : 1;
+  const pulses = parsePulseGroupsInput(editorGroups.value);
+  if (!pulses) return null;
+  const totalPulses = pulses.reduce((sum, value) => sum + value, 0);
+  const name = `${totalPulses}/${beatUnit} — ${pulses.join('+')}`;
+  return { beatUnit, division, pulses, name, groupsText: pulses.map((value) => value * division).join('+') };
+}
+
 function updateEditorPreview(): void {
-  const beatUnitValue = Number(editorBeatUnit.value);
-  const beatUnit = ([4, 8, 16] as number[]).includes(beatUnitValue) ? (beatUnitValue as BeatUnit) : 4;
-  const subdivisionValue = Number(editorSubdivision.value);
-  const division = Number.isFinite(subdivisionValue) && subdivisionValue > 0 ? subdivisionValue : 1;
+  const draft = editorMeterDraft();
+  if (!draft) {
+    editorPreview.classList.remove('is-ok');
+    editorPreview.classList.add('is-error');
+    editorPreview.textContent = 'Not ready: enter pulse counts separated by +, for example 3+2.';
+    editorApply.disabled = true;
+    return;
+  }
   const result = parseMeterDraft({
-    name: editorName.value,
-    beatUnit,
-    subdivision: division,
-    groupsText: editorGroups.value,
+    name: draft.name,
+    beatUnit: draft.beatUnit,
+    subdivision: draft.division,
+    groupsText: draft.groupsText,
   });
   if (result.errors.length > 0 || !result.meter) {
     editorPreview.classList.remove('is-ok');
@@ -1014,22 +1053,22 @@ function updateEditorPreview(): void {
     return;
   }
   const meter = result.meter;
-  const ticks = stepTicks(meter);
-  const beats = cycleQuarterBeats(meter);
-  const pulses = meter.groups.map((group) => group / meter.subdivision);
-  const pulseName = meter.beatUnit === 4 ? 'quarter' : meter.beatUnit === 8 ? 'eighth' : 'sixteenth';
   editorPreview.classList.remove('is-error');
   editorPreview.classList.add('is-ok');
-  editorPreview.textContent = `Ready · ${meter.stepsPerCycle} steps per bar · groups = [${meter.groups.join(', ')}] · pulse grouping ${pulses.join('+')} · ${pulseName}-note pulses · ${ticks} ticks/step · ${formatNumber(beats)} quarter beats per bar.`;
+  editorPreview.textContent = `Ready · ${draft.name} · ${meter.stepsPerCycle} steps per bar · ${meter.subdivision} cell${meter.subdivision === 1 ? '' : 's'} per pulse.`;
   editorApply.disabled = false;
 }
 
 function syncMeterEditorFromMeter(): void {
   const draft = meterToDraft(studio.meter);
-  editorName.value = draft.name;
   editorBeatUnit.value = String(draft.beatUnit);
   setSubdivisionOptions(draft.beatUnit, draft.subdivision);
-  editorGroups.value = draft.groupsText;
+  const pulses = draft.groupsText
+    .split(/[+,]/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .map((part) => Number(part) / draft.subdivision);
+  editorGroups.value = pulses.map((value) => formatNumber(value)).join('+');
   updateEditorPreview();
 }
 
@@ -1042,8 +1081,8 @@ function renderDroneReadout(): void {
   const fifth = root * 1.5;
   const totalSteps = grooveLength(studio.groove);
   const cycle = cycleDurationSeconds(studio.meter, studio.bpm, totalSteps);
-  const lfo = 1 / Math.max(0.25, cycle);
-  droneReadout.textContent = `Drone ${studio.drone.enabled ? 'on' : 'off'} · Root ${root.toFixed(1)} Hz · Fifth ${fifth.toFixed(1)} Hz · LFO ${lfo.toFixed(2)} Hz (${cycle.toFixed(2)} s cycle)`;
+  const lfo = 2 / Math.max(0.25, cycle);
+  droneReadout.textContent = `Drone ${studio.drone.enabled ? 'on' : 'off'} · Root ${studio.drone.rootName} (${root.toFixed(1)} Hz) · Fifth ${fifth.toFixed(1)} Hz · LFO ${lfo.toFixed(2)} Hz (2 swells per ${cycle.toFixed(2)} s phrase)`;
 }
 
 function syncDroneControls(): void {
@@ -1077,9 +1116,23 @@ function renderDroneLabels(): void {
   renderDroneReadout();
 }
 
+function swingFeelLabel(swing: number): string {
+  if (swing <= 50) return 'Straight';
+  if (swing >= 70) return 'Heavy swing';
+  if (swing >= 62) return 'Triplet swing';
+  return 'Light swing';
+}
+
+function syncSwingControls(): void {
+  swingSlider.value = String(studio.swing);
+  swingOutput.textContent = `${studio.swing}%`;
+  swingHint.textContent = swingFeelLabel(studio.swing);
+}
+
 function syncTransportControls(): void {
   bpmNumber.value = String(studio.bpm);
   bpmSlider.value = String(studio.bpm);
+  syncSwingControls();
   masterVolume.value = String(studio.masterVolume);
   masterOutput.textContent = `${Math.round(studio.masterVolume * 100)}%`;
   syncPlayButton();
@@ -1152,7 +1205,7 @@ function exportProjectJson(): void {
 
 function exportMidi(): void {
   try {
-    const bytes = buildMidiFile(studio.meter, studio.groove, { bpm: studio.bpm });
+    const bytes = buildMidiFile(studio.meter, studio.groove, { bpm: studio.bpm, swing: studio.swing });
     const filename = `polyrhythm-${slugify(`${studio.meter.metricLabel}-${studio.groove.name}`)}-${studio.bpm}bpm.mid`;
     downloadBlob(new Blob([bytes as BlobPart], { type: 'audio/midi' }), filename);
     showToast(`MIDI exported: ${studio.groove.bars}-bar phrase, ${grooveLength(studio.groove) * stepTicks(studio.meter)} ticks at ${PPQN} PPQN.`, 'success');
@@ -1275,6 +1328,19 @@ function setBpm(next: number): void {
   scheduleSave();
 }
 
+/** Change the one global swing setting. Nothing else in the app ever calls this. */
+function setSwing(next: number): void {
+  const swing = clampSwing(next);
+  if (swing === studio.swing) {
+    swingSlider.value = String(studio.swing);
+    return;
+  }
+  studio.swing = swing;
+  syncSwingControls();
+  syncEnginePattern();
+  scheduleSave();
+}
+
 /* ------------------------------------------------------------------ */
 /* Animation loop                                                     */
 /* ------------------------------------------------------------------ */
@@ -1297,9 +1363,9 @@ function updateTransportVisuals(): void {
   }
   if (currentPlayheadStep >= 0) {
     const totalSteps = grooveLength(studio.groove);
-    const stepDur = cycleDurationSeconds(studio.meter, studio.bpm, totalSteps) / totalSteps;
+    const stepGap = swingGapSeconds(studio.meter, studio.bpm, studio.swing, currentPlayheadStep);
     const elapsed = Math.max(0, engine.currentGridTime - lastStepEventTime);
-    const fraction = stepDur > 0.001 ? Math.min(1, elapsed / stepDur) : 0;
+    const fraction = stepGap > 0.001 ? Math.min(1, elapsed / stepGap) : 0;
     const progress = clamp((currentPlayheadStep + fraction) / totalSteps, 0, 1);
     setProgressScale(progress);
   }
@@ -1357,6 +1423,7 @@ function wireEvents(): void {
   bpmDown.addEventListener('click', () => setBpm(studio.bpm - 1));
   bpmUp.addEventListener('click', () => setBpm(studio.bpm + 1));
   bpmSlider.addEventListener('input', () => setBpm(Number(bpmSlider.value)));
+  swingSlider.addEventListener('input', () => setSwing(Number(swingSlider.value)));
   bpmTap.addEventListener('click', () => {
     const now = performance.now();
     tapTimes = tapTimes.filter((time) => now - time < 2500);
@@ -1439,32 +1506,25 @@ function wireEvents(): void {
   editPattern.addEventListener('toggle', () => {
     if (editPattern.open) syncMeterEditorFromMeter();
   });
-  editorName.addEventListener('input', updateEditorPreview);
   editorGroups.addEventListener('input', updateEditorPreview);
   editorSubdivision.addEventListener('change', updateEditorPreview);
   editorBeatUnit.addEventListener('change', () => {
-    const beatUnitValue = Number(editorBeatUnit.value);
-    const beatUnit = ([4, 8, 16] as number[]).includes(beatUnitValue) ? (beatUnitValue as BeatUnit) : 4;
-    const previous = Number(editorSubdivision.value);
-    setSubdivisionOptions(beatUnit, Number.isFinite(previous) ? previous : null);
+    // Changing the pulse note keeps the same pulse groups and picks the standard 16th-note grid for the new pulse.
+    setSubdivisionOptions(editorBeatUnitValue(), null);
     updateEditorPreview();
   });
   meterForm.addEventListener('submit', (event) => {
     event.preventDefault();
-    const beatUnitValue = Number(editorBeatUnit.value);
-    const beatUnit = ([4, 8, 16] as number[]).includes(beatUnitValue) ? (beatUnitValue as BeatUnit) : 4;
-    const result = parseMeterDraft({
-      name: editorName.value,
-      beatUnit,
-      subdivision: Number(editorSubdivision.value) || 1,
-      groupsText: editorGroups.value,
-    });
-    if (result.errors.length > 0 || !result.meter) {
+    const draft = editorMeterDraft();
+    const result = draft
+      ? parseMeterDraft({ name: draft.name, beatUnit: draft.beatUnit, subdivision: draft.division, groupsText: draft.groupsText })
+      : { errors: ['Enter pulse counts separated by +, for example 3+2.'] };
+    if (result.errors.length > 0 || !result.meter || !draft) {
       updateEditorPreview();
       showToast(result.errors[0] ?? 'Check the meter fields.', 'error');
       return;
     }
-    const confirmed = window.confirm('Apply this meter? The working groove will be rebuilt as a one-bar editable starter pattern. Your tempo stays as it is.');
+    const confirmed = window.confirm(`Apply ${draft.name}? The current pattern will be replaced by a one-bar starter pattern. Tempo and swing stay as they are.`);
     if (!confirmed) return;
     const newMeter = result.meter;
     const newGroove = createBasicGroove(newMeter);
@@ -1473,7 +1533,7 @@ function wireEvents(): void {
     editPattern.open = false;
     applyStructuralStudioChange({ syncEditor: true });
     rememberStraightSelection();
-    showToast('Meter applied — starter groove ready. Click cells to shape it.', 'success');
+    showToast(`Meter ${draft.name} applied — starter pattern ready.`, 'success');
   });
 
   // Drone

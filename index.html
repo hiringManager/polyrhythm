@@ -65,6 +65,12 @@
             <span id="bpm-hint" class="field-hint">One global tempo · quarter-note BPM · 40–220</span>
           </div>
 
+          <div class="swing-block">
+            <label class="field-label" for="swing-slider">Swing <output id="swing-output" for="swing-slider">50%</output></label>
+            <input id="swing-slider" class="swing-slider" type="range" min="50" max="75" step="1" value="50" aria-label="Global swing amount, 50 percent straight to 75 percent heavy swing" />
+            <span id="swing-hint" class="field-hint">Straight</span>
+          </div>
+
           <label class="master-block field slider-field">
             <span class="field-label">Master <output id="master-output">82%</output></span>
             <input id="master-volume" type="range" min="0" max="1" step="0.01" value="0.82" />
@@ -84,7 +90,7 @@
           <header class="panel-head">
             <div>
               <h2 id="pattern-title">Drum pattern</h2>
-              <p class="panel-sub">Fusion &amp; prog rock phrases across 24 time signatures on a sampled acoustic kit. Click a cell to toggle a hit; Shift-click clears.</p>
+              <p class="panel-sub">Click a cell to toggle a hit; Shift-click clears.</p>
             </div>
           </header>
 
@@ -98,7 +104,7 @@
           <div id="groove-info" class="groove-info"></div>
 
           <div class="grid-toolbar">
-            <p id="grid-help" class="grid-help">Each column is a 16th-note step. Brighter cells are played harder; dim cells are ghost notes; tall bars mark the start of each bar.</p>
+            <p id="grid-help" class="grid-help">Each column is one grid step. Dim cells are ghost notes.</p>
             <div class="grid-toolbar-actions">
               <div class="view-toggle" role="group" aria-label="Pattern view">
                 <button id="view-sequencer-btn" class="view-toggle-btn is-active" type="button" aria-pressed="true">Sequencer</button>
@@ -118,44 +124,42 @@
             <summary><span>Edit pattern</span><span class="panel-badge">Lanes &amp; meter</span></summary>
             <div class="edit-body">
               <div class="edit-block">
-                <h3>Add a lane</h3>
-                <div class="inline-controls">
-                  <label class="visually-hidden" for="add-lane-select">Lane to add</label>
-                  <select id="add-lane-select"></select>
+                <h3>Lanes</h3>
+                <div class="lane-adder">
+                  <label class="field">
+                    <span class="field-label">Instrument lane</span>
+                    <select id="add-lane-select"></select>
+                  </label>
                   <button id="add-lane-btn" class="btn btn-small" type="button">Add lane</button>
                 </div>
-                <p class="field-hint">New cells add the lane’s default voice at normal volume. Click an active cell to remove it.</p>
+                <p id="add-lane-hint" class="field-hint">Adds an empty row to the grid; click its cells to place hits.</p>
               </div>
 
               <div class="edit-block">
-                <h3>Meter &amp; group editor</h3>
+                <h3>Meter</h3>
                 <form id="meter-form" novalidate>
                   <div class="editor-grid">
                     <label class="field">
-                      <span class="field-label">Meter name</span>
-                      <input id="editor-name" type="text" maxlength="60" autocomplete="off" />
-                    </label>
-                    <label class="field">
-                      <span class="field-label">Pulse note value</span>
+                      <span class="field-label">Pulse note</span>
                       <select id="editor-beat-unit">
-                        <option value="4">Quarter (4)</option>
-                        <option value="8">Eighth (8)</option>
-                        <option value="16">Sixteenth (16)</option>
+                        <option value="4">Quarter note</option>
+                        <option value="8">Eighth note</option>
+                        <option value="16">Sixteenth note</option>
                       </select>
                     </label>
                     <label class="field">
-                      <span class="field-label">Grid cells per pulse</span>
+                      <span class="field-label">Grid</span>
                       <select id="editor-subdivision"></select>
                     </label>
-                    <label class="field field-wide">
-                      <span class="field-label">Group lengths in steps <span class="label-soft">— sum is steps per bar</span></span>
-                      <input id="editor-groups" type="text" inputmode="numeric" placeholder="12+8" autocomplete="off" aria-describedby="editor-preview" />
+                    <label class="field">
+                      <span class="field-label">Groups in pulses</span>
+                      <input id="editor-groups" type="text" inputmode="numeric" placeholder="3+2" autocomplete="off" aria-describedby="editor-preview" />
                     </label>
                   </div>
                   <div id="editor-preview" class="editor-preview" aria-live="polite"></div>
                   <div class="editor-actions">
                     <button id="editor-apply" class="btn btn-small btn-primary" type="submit">Apply meter</button>
-                    <span class="field-hint">Applying builds a one-bar starter groove. Your tempo stays as it is.</span>
+                    <span class="field-hint">Rebuilds a one-bar starter pattern. Tempo and swing stay as they are.</span>
                   </div>
                 </form>
               </div>
@@ -188,7 +192,7 @@
               <span id="drone-badge" class="panel-badge">Off</span>
             </summary>
             <div class="drone-body">
-              <p class="panel-sub">A pitch reference for practice: root + fifth + octave. Off by default; the drums stay dry without it.</p>
+              <p class="panel-sub">Root + fifth + octave pad for practice. Off by default.</p>
               <label class="switch" for="drone-enabled">
                 <input id="drone-enabled" type="checkbox" />
                 <span class="switch-track" aria-hidden="true"></span>
@@ -208,11 +212,11 @@
                   <input id="drone-brightness" type="range" min="0" max="1" step="0.01" value="0.55" />
                 </label>
                 <label class="field slider-field">
-                  <span class="field-label">Cycle LFO <output id="drone-lfo-output" for="drone-lfo">40%</output></span>
+                  <span class="field-label">LFO swell <output id="drone-lfo-output" for="drone-lfo">40%</output></span>
                   <input id="drone-lfo" type="range" min="0" max="1" step="0.01" value="0.4" />
                 </label>
                 <label class="field slider-field">
-                  <span class="field-label">Duck on downbeat <output id="drone-duck-output" for="drone-duck">22%</output></span>
+                  <span class="field-label">Duck on kick <output id="drone-duck-output" for="drone-duck">22%</output></span>
                   <input id="drone-duck" type="range" min="0" max="0.6" step="0.01" value="0.22" />
                 </label>
               </div>

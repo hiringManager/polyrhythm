@@ -18,11 +18,15 @@ import {
   BUILTIN_GROOVES,
   BUILTIN_METERS,
   DEFAULT_BPM,
+  DEFAULT_SWING,
   MAX_BPM,
   MAX_PHRASE_BARS,
+  MAX_SWING,
   MIN_BPM,
+  MIN_SWING,
   PPQN,
   VOICE_INFO,
+  clampSwing,
   cloneGroove,
   cloneMeter,
   deepClone,
@@ -193,6 +197,8 @@ export function parseStudioObject(raw: unknown): PersistedStudioState {
   const groove = parseGrooveObject(raw.groove, meter);
   const bpm = asFinite(raw.bpm, 'bpm');
   if (bpm < MIN_BPM || bpm > MAX_BPM) throw new Error(`bpm must be between ${MIN_BPM} and ${MAX_BPM}.`);
+  const swingRaw = raw.swing === undefined ? DEFAULT_SWING : asFinite(raw.swing, 'swing');
+  if (swingRaw < MIN_SWING || swingRaw > MAX_SWING) throw new Error(`swing must be between ${MIN_SWING} and ${MAX_SWING}.`);
   const masterVolume = asFinite(raw.masterVolume, 'masterVolume');
   if (masterVolume < 0 || masterVolume > 1) throw new Error('masterVolume must be between 0 and 1.');
   return {
@@ -200,6 +206,7 @@ export function parseStudioObject(raw: unknown): PersistedStudioState {
     meter,
     groove,
     bpm: Math.round(bpm),
+    swing: clampSwing(swingRaw),
     masterVolume,
     drone: parseDroneSettings(raw.drone),
   };
@@ -323,6 +330,8 @@ function midiNoteDurationTicks(voice: VoiceId, velocity: number, ticksPerStep: n
 
 export interface MidiExportOptions {
   bpm: number;
+  /** Global swing percentage (50 = straight, 75 = hard swing). Defaults to straight. */
+  swing?: number;
 }
 
 /** Build a one-phrase Standard MIDI File (format 0) at 24 PPQN. */
@@ -332,8 +341,18 @@ export function buildMidiFile(meter: Meter, groove: Groove, options: MidiExportO
     throw new Error('Meter does not map to whole 24-PPQN ticks per step.');
   }
   const bpm = clamp(options.bpm, MIN_BPM, MAX_BPM);
+  const swing = clampSwing(options.swing ?? DEFAULT_SWING);
   const totalSteps = groove.hitsByStep.length;
   const cycleTicks = totalSteps * ticks;
+  const barLen = meter.stepsPerCycle;
+  // Odd 16ths are delayed within their pair inside each bar; even steps and bar downbeats never move.
+  const rawShiftTicks = Math.round(ticks * 2 * (swing / 100)) - ticks;
+  const swingShiftTicks = Math.max(0, Math.min(Math.max(0, ticks - 1), rawShiftTicks));
+  const stepOnsetTick = (step: number): number => {
+    if (swingShiftTicks === 0 || barLen <= 1) return step * ticks;
+    const local = step % barLen;
+    return step * ticks + (local % 2 === 1 ? swingShiftTicks : 0);
+  };
   const events: MidiEvent[] = [];
   const microsecondsPerQuarter = Math.round(60_000_000 / bpm);
   const numerator = Math.round(meter.stepsPerCycle / meter.subdivision);
@@ -362,12 +381,13 @@ export function buildMidiFile(meter: Meter, groove: Groove, options: MidiExportO
   for (let step = 0; step < totalSteps; step += 1) {
     const hits = groove.hitsByStep[step] ?? [];
     if (hits.length === 0) continue;
-    const tick = step * ticks;
+    const tick = stepOnsetTick(step);
     for (const hit of hits) {
       const note = GM_DRUM_NOTES[hit.voice];
       const velocity = midiVelocity(hit.velocity);
       const duration = midiNoteDurationTicks(hit.voice, hit.velocity, ticks);
-      const offTick = tick + duration;
+      // Never let a swung / long note tail push the exported phrase past its bar length.
+      const offTick = Math.min(cycleTicks, tick + duration);
       lastNoteTick = Math.max(lastNoteTick, offTick);
       events.push({ tick, order: 10, bytes: [0x99, note, velocity] });
       events.push({ tick: offTick, order: -10, bytes: [0x89, note, 0x40] });
@@ -403,6 +423,7 @@ export function createDefaultStudioState(): PersistedStudioState {
     meter: cloneMeter(BUILTIN_METERS[0]),
     groove: cloneGroove(BUILTIN_GROOVES[0]),
     bpm: DEFAULT_BPM,
+    swing: DEFAULT_SWING,
     masterVolume: 0.82,
     drone: {
       enabled: false,

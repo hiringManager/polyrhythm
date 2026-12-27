@@ -7,7 +7,7 @@ An offline-first, static drum studio for Western fusion and progressive rock. Th
 ```bash
 npm install
 npm run dev       # http://127.0.0.1:5173
-npm test          # 45 meter, groove, tempo, sample-kit, sheet-view, theme/stop/sizing, JSON, MIDI and copy checks
+npm test          # 51 meter, groove, tempo, swing, sample-kit, sheet-view, theme/stop/sizing, JSON, MIDI and copy checks
 npm run build     # type-check + static build into dist/
 npm run preview   # serve the production build at http://127.0.0.1:4173
 ```
@@ -29,9 +29,17 @@ Open the page and press **Play**. The first gesture loads the local kit (70 smal
 ## Tempo
 
 - One global tempo: default **100 BPM**, range **40–220**, whole BPM, quarter-note beats per minute.
-- Tempo is clamped and rounded only by `clampBpm`; there are no per-groove tempo fields, ranges or swing settings in the data model.
-- While playing, a tempo change applies from the next unscheduled 16th step on the AudioContext clock. Every step in a phrase is exactly `stepTicks × secondsPerTick(bpm)` apart (6 ticks × 60 / (BPM × 24) for every built-in meter).
+- Tempo is clamped and rounded only by `clampBpm`; there are no per-groove tempo fields or ranges. Swing is likewise one global setting, never stored on a groove.
+- While playing, a tempo change applies from the next unscheduled grid step on the AudioContext clock. With straight swing, every step is `stepTicks × secondsPerTick(bpm)` apart (6 ticks × 60 / (BPM × 24) for every built-in meter).
 - The tempo slider, number input, −/+ buttons and Tap tempo all write through the same `setBpm` function.
+
+## Swing
+
+- The **Swing** slider sits in the top transport next to Tempo: **50–75%**, default **50% (Straight)**, with a short feel label (Light swing / Triplet swing at 62–69% / Heavy swing at 70%+).
+- Swing pairs adjacent grid steps inside each bar (steps 0–1, 2–3, …). At ratio `swing / 100`, the first step of a pair owns `2 × step × ratio` and the second owns the remainder, so every pair still lasts exactly two straight steps and the phrase/bar length never changes. At 66% a pair splits roughly 2:1 (triplet swing).
+- Pairing resets at each bar line so bar downbeats are never delayed, and odd-length bars (the 5/16–17/16 riff meters) leave their last unpaired 16th straight.
+- Changing swing while playing applies from the next unscheduled step; BPM and the playhead/counter stay locked to the swung audio timestamps. Swing is saved in the studio state, included in project JSON, and shifts odd-16th onsets in MIDI export (clamped to whole 24-PPQN ticks; default straight).
+- `clampSwing()` and `swingGapSeconds()` in `src/audio/presets.ts` are the single source of truth for the range and timing.
 
 ## Meters and 24-PPQN timing
 
@@ -49,7 +57,7 @@ The meter picker offers 24 straight meters in three groups — **Common time**, 
 
 Phrase length = `bars × stepsPerCycle` steps. Duration = `steps × ticks/step × 60 / (BPM × 24)` seconds. A 2-bar 4/4 phrase is 32 steps = 192 ticks = 8 quarter beats.
 
-**Custom meters:** the meter editor accepts grid-step groups (for example `12+8`), a pulse value (4/8/16) and cells per pulse. Every group must be a whole number of pulses, a bar can hold at most 48 steps, each pulse must divide into whole 24-PPQN ticks, and applying rebuilds a one-bar starter groove — without touching tempo.
+**Custom meters:** the meter editor takes **groups in pulses** (for example `3+2` or `2+2+3`), a **pulse note** (quarter, eighth or sixteenth) and a **grid** resolution labelled in note values (for example “16th notes · 4 per pulse”). The meter is named automatically from the result (for example `5/4 — 3+2`). A bar can hold at most 48 grid steps and every pulse must divide into whole 24-PPQN ticks; applying rebuilds a one-bar starter groove — without touching tempo or swing.
 
 ## Groove library (27 grooves)
 
@@ -118,9 +126,9 @@ The kit is **AVL Drumkits “Red Zeppelin”** (5-piece) by **Glen MacArthur**, 
 - **Master bus:** drum bus (0.8) → master sum → 28 Hz high-pass → gentle glue compressor (threshold −10 dB, ratio 3:1, 3 ms attack, 160 ms release) → master volume (default 82%).
 - **Room:** a subtle 0.5 s stereo room send (0.05) high-passed at 300 Hz and low-passed at 6 kHz adds glue on top of the kit's natural room.
 - **Loading:** `unlock()` loads the 70 WAVs with a 6-way fetch/decode pool; the status pill shows "Loading drum kit n / 70" and then "Audio ready". The service worker precaches all 80 emitted files for offline use.
-- **Scheduler:** a 25 ms `setInterval` is only a wake-up; `scheduleAhead()` books 100 ms ahead on `ctx.currentTime` timestamps. Late wake-ups drop missed time instead of bursting. BPM changes apply to the next unscheduled step; changing meter or phrase length restarts cleanly from step 0. Pause/Stop ramp active voices to silence and stop their sources.
+- **Scheduler:** a 25 ms `setInterval` is only a wake-up; `scheduleAhead()` books 100 ms ahead on `ctx.currentTime` timestamps. Late wake-ups drop missed time instead of bursting. BPM and swing changes apply to the next unscheduled step; changing meter or phrase length restarts cleanly from step 0. Pause/Stop ramp active voices to silence and stop their sources.
 - **Position readout and playhead:** the counter, step highlight and progress bar are driven from the audio clock by both `requestAnimationFrame` and the scheduler's 25 ms wake-up (`onTick`). Animation frames are paused or throttled when a window is occluded or a tab is in the background while audio keeps playing; the timer path keeps the readout advancing anyway, and visibility/focus resyncs pick up immediately on return. The rAF loop is exception-safe so it can never silently stop, and the progress bar is only written when its value changes.
-- **Optional drone:** root (C3–B3) + perfect fifth + octave, five detuned oscillators, HPF 120 Hz, LFO locked to the phrase length, and a duck on each downbeat / firm kick. Off by default. It can be switched on while the transport is stopped for a pitch reference, and pressing **Stop** silences it and turns it off.
+- **Optional drone:** root (C3–B3) + perfect fifth + octave built from six detuned saw/triangle layers through a resonant low-pass and HPF 120 Hz. Every control is live and clearly audible: **Root note** retunes all layers; **Brightness** sweeps the low-pass from 240 Hz to 5.84 kHz; **LFO swell** runs at two swells per phrase and drives both tremolo (up to a ~90% volume swing) and a ±72% filter sweep; **Duck on kick** dips the drone on each downbeat / firm kick (110 ms hold + 85 ms recovery, decaying smoothly). LFO and duck settings are persisted and shown in the readout (`LFO 0.42 Hz · 2 swells per phrase`). Off by default; it can be switched on while stopped, and pressing **Stop** silences it and turns it off.
 
 ## Editing
 
@@ -128,7 +136,10 @@ The kit is **AVL Drumkits “Red Zeppelin”** (5-piece) by **Glen MacArthur**, 
 - Sequencer columns size to the available width (up to 54 px) with a **24 px minimum**; longer phrases keep 24 px columns and scroll horizontally instead of squeezing step numbers into one another. Column sizing re-fits automatically when the window or panel resizes and when switching back from Sheet view. Step numbers use tabular figures and clip inside their column as a safeguard.
 - **Reset groove** restores the authored built-in pattern (or regenerates the polyrhythm / starter groove).
 - The **Time signature & groove** menu lists all built-in phrases grouped by family (Common time, Odd & compound, 16th-note riffs); edited built-ins are marked `· edited`, and custom meters or edited polyrhythms appear under **Current**.
-- The **Edit pattern** panel adds a missing lane or rebuilds a custom meter. The one-bar starter groove for a custom meter puts kick on group starts, snare on each group's second pulse (or a 2-and-4 backbeat when groups are one pulse long, so a custom 4/4 still gets a kick–snare backbeat), hats on pulse cells and ghost 16ths between.
+- Under the menu, the pattern info block is intentionally short: **Grouping** and **Steps** only. The old style badges, pattern title, description, counting line, phrase-length and voice list are not shown in the app (the fields stay in project data for JSON compatibility).
+- The **Edit pattern** panel has two plain sections:
+  - **Lanes** — pick a missing instrument lane and press **Add lane** to add an empty row; click its cells to place hits. When every lane is shown the selector and button disable with a one-line note.
+  - **Meter** — choose the pulse note, a grid resolution labelled in note values, and type the groups in **pulses** (`3+2`, `2+2+3`, `1+1+1+1`). A live preview shows the derived signature, step count and cells per pulse, and the Apply button stays disabled until the input is valid. Applying asks once, then rebuilds a one-bar starter pattern and closes the panel. The starter pattern puts kick on group starts, snare on each group's second pulse (or a 2-and-4 backbeat when groups are one pulse long, so a custom 4/4 still gets a kick–snare backbeat), hats on pulse cells and ghost 16ths between. Tempo and swing are untouched.
 
 ## Sheet view (test feature)
 
@@ -143,9 +154,9 @@ The **Sequencer | Sheet test** toggle sits in the pattern toolbar. The sequencer
 
 ## Persistence, offline and export
 
-- **localStorage:** `polyrhythm.studio.v4` stores the meter, groove, global BPM, master volume and drone; `polyrhythm.theme` stores the theme choice (`dark` if unset or invalid). Retired keys (`polyrhythm.studio.v1`–`v3`, `polyrhythm.practice.v1`) are removed on boot. Saves are debounced; bad stored data falls back to defaults.
-- **JSON:** `{ kind: "polyrhythm-jam-project", schemaVersion: 4, exportedAt, sampleKitVersion, studio }` with `studio.version = 2`. Import validates meter invariants, groove bars/length/lanes/voices/velocities, polyrhythm metadata, BPM, volume and drone with clear errors and no partial mutation. Older schema versions are rejected. Files over 4 MB are refused.
-- **MIDI:** format 0, 24 PPQN, channel 10, one phrase. Includes track name, tempo (from the global BPM), time signature (bar length), note-ons/offs with velocities derived from hit velocity (`round(velocity × 127)`), and voice-appropriate note lengths (1 step; 2 for open hats and ride bells; 3 for crash). GM notes: kick 36, snare 38, cross-stick 37, closed hat 42, open hat 46, pedal hat 44, crash 49, ride 51, ride bell 53, high tom 50, low tom 45, tambourine 54, cowbell 56, clap 39.
+- **localStorage:** `polyrhythm.studio.v4` stores the meter, groove, global BPM, global swing, master volume and drone; `polyrhythm.theme` stores the theme choice (`dark` if unset or invalid). Retired keys (`polyrhythm.studio.v1`–`v3`, `polyrhythm.practice.v1`) are removed on boot. Saves are debounced; bad stored data falls back to defaults.
+- **JSON:** `{ kind: "polyrhythm-jam-project", schemaVersion: 4, exportedAt, sampleKitVersion, studio }` with `studio.version = 2` and `studio.swing` (50–75). Import validates meter invariants, groove bars/length/lanes/voices/velocities, polyrhythm metadata, BPM, swing (older v4 files without `swing` load as 50 straight), volume and drone with clear errors and no partial mutation. Older schema versions are rejected. Files over 4 MB are refused.
+- **MIDI:** format 0, 24 PPQN, channel 10, one phrase. Includes track name, tempo (from the global BPM), time signature (bar length), note-ons/offs with velocities derived from hit velocity (`round(velocity × 127)`), and voice-appropriate note lengths (1 step; 2 for open hats and ride bells; 3 for crash). Global swing delays odd-16th note-ons by the integer 24-PPQN equivalent of the swing ratio (even steps and bar downbeats never move; note-offs are clamped to the phrase end). GM notes: kick 36, snare 38, cross-stick 37, closed hat 42, open hat 46, pedal hat 44, crash 49, ride 51, ride bell 53, high tom 50, low tom 45, tambourine 54, cowbell 56, clap 39.
 - **Service worker:** `vite.config.ts` emits `dist/sw.js` with a fingerprinted precache list of every emitted file (80 files: app shell, icons, manifest, sample manifest, 70 kit WAVs). URLs are relative so the app works under `https://<user>.github.io/<repo>/`. Offline reloads are served cache-first.
 - **PWA manifest:** relative `start_url: "./"`, scope `./`, local SVG + 192/512 PNG icons.
 
@@ -165,7 +176,7 @@ public/samples/kit/*.wav   70 trimmed AVL Red Zeppelin samples (CC-BY-SA 3.0 der
 public/samples/manifest.json   Runtime-readable sample manifest with attribution
 public/icon.svg, icon-*.png, manifest.webmanifest   local PWA assets
 scripts/prepare_samples.py Reproducible download/trim/manifest generator for the kit
-tests/studio.test.ts       45 Vitest checks
+tests/studio.test.ts       51 Vitest checks
 .github/workflows/deploy.yml   build, test, deploy dist/ to GitHub Pages
 README.md, THIRD_PARTY_NOTICES.md
 ```
@@ -195,13 +206,15 @@ The script downloads the 70 source FLACs, writes the trimmed WAVs to `public/sam
 
 ## Verification
 
-`npm test` covers 45 checks:
+`npm test` covers 51 checks:
 
 - structural validity, the full 25-meter table, signature coverage (2/4 through 17/16), grouping variants and 24-PPQN timing for one- and two-bar phrases;
 - global tempo regulation (clamping, rounding, no per-groove tempo fields, default 100 BPM);
 - all curated polyrhythm ratios, non-coprime cases, built-in 3:4 metadata and rejection of invalid ratios;
 - all 27 grooves: validation, natural dynamics, no crash voice in built-ins, bar-to-bar variation and tom fills on every multi-bar phrase, pinned flagship/odd-meter/16th-note anchors, and immutable authoring copies;
 - standard-pattern hygiene: ride-bell accents never double a hi-hat, no tom or fill collides with a hi-hat, generated polyrhythm etudes skip the closed hat at apex ride bells, every built-in cymbal hit is a ride bell (no random ride-bow stabs over hats), and single-pulse custom meters get a 2-and-4 snare backbeat in the starter groove;
+- global swing: clamping 50–75%, long–short pair timing that preserves bar length, bar-downbeat safety in odd-length bars, persistence and legacy fallback to 50%, JSON range rejection, MIDI onset shifts and phrase-end clamping, plus source guards that the swing control sits in the top transport and the per-pattern prose is gone from the info block;
+- the pulse-based meter editor (groups typed in pulses, auto-generated signature prefix, pulse-note change keeping pulses and picking the standard 16th grid) and the lane editor labels;
 - custom meter editor parsing, rejections and one-bar starter groove generation;
 - the sampled kit: 14 voices with matching lanes and metadata, five recorded layers per voice, velocity-layer mapping and gain trim, all 70 WAVs present with RIFF/WAVE headers, footprint budget (5–7 MB), attribution metadata in the public manifest and no retired sample folders;
 - JSON round-trip at schema v4 (including `sampleKitVersion`), pristine detection, retired schema rejection, malformed/hostile input rejection and stored-state rejection;
@@ -213,14 +226,14 @@ The script downloads the 70 source FLACs, writes the trimmed WAVs to `public/sam
 Manual checklist:
 
 1. Press Play → the status shows “Loading drum kit n / 70”, then “Audio ready”; the 4/4 Fusion Pocket plays a tight two-bar acoustic phrase with a snare–tom fill in bar 2. Pause/Resume/Stop and Space work.
-2. Drag the tempo slider or use Tap / − / + → tempo stays inside 40–220. Switch through every time signature and groove while playing → BPM never changes.
+2. Drag the tempo slider or use Tap / − / + → tempo stays inside 40–220. Switch through every time signature and groove while playing → BPM never changes. Drag the top **Swing** slider to 66% → the label reads “Triplet swing”, step spacing alternates long–short while BPM stays fixed, and the bar downbeat stays on time; reload → swing is restored.
 3. Confirm the default groove has no opening cymbal and no pitch/filter “accent” effects; ghost notes are just quieter layers. Ride bells replace the closed hat on beat 3 (no doubled cymbal+hat), and tom fills never share a step with a hi-hat.
 4. Check a few counting lines against the sheet view: 9/4 kick 1, 3, 4, 6, 7, 9; 15/8 snare backbeats on pulses 4 and 10; 3:4 polyrhythm snare on 1a, 2&, 3e with the bell on 1; 7/8 bar 2 kick 1, 3&, 5. X/8 counts use pulse numbers with `&` for the second 16th of a pulse.
 5. Polyrhythm panel starts at **No polyrhythm** with Build disabled. Pick `4:5` and Build → 20-step etude; pick **No polyrhythm** → previous straight groove returns at the same BPM. `3:4` loads the two-bar phrase.
-6. Click grid cells to add/remove hits; Reset groove restores the authoring; Edit pattern can add a tom or percussion lane and rebuild a custom meter without changing tempo.
+6. Click grid cells to add/remove hits; Reset groove restores the authoring. The info block under the picker shows only **Grouping** and **Steps**. In **Edit pattern**, add a lane from the Instrument lane menu, then set Pulse note = Eighth note, Groups in pulses = `2+2+3` → preview reads `7/8 — 2+2+3 · 14 steps per bar · 2 cells per pulse`; applying rebuilds a one-bar starter pattern and leaves tempo/swing unchanged.
 7. Click **Sheet test** in the pattern toolbar → the staff-notation sheet replaces the grid; notes, beams, rests, grouping brackets, legend and tempo match the phrase. While playing, the highlighted sheet column follows the counter. Pick another meter/groove, tweak the tempo or edit hits, then return to **Sequencer** → the grid still works as before.
 8. Export JSON/MIDI and import the JSON; reload → state restores. In a production build, wait for **Offline ready**, go offline and reload → the app and kit still work.
-9. Toggle the optional drone in its panel → root/fifth pad plays (even while stopped); press **Stop** → the drone is silenced and the switch/badge flip to Off.
+9. Toggle the optional drone in its panel → root/fifth pad plays (even while stopped). Change **Root note** → pitch shifts; **Brightness** 0% vs 100% → muffled vs bright buzzy pad; **LFO swell** 0% vs 100% → steady vs strong two-swells-per-phrase tremolo/filter movement; **Duck on kick** → clear pumping with the kick while playing. Press **Stop** → the drone is silenced and the switch/badge flip to Off.
 10. Play a phrase while the window is partly covered or in the background → audio keeps time and the position counter/playhead keep advancing (no freeze at bar or phrase ends).
 11. First load is dark; the header **Dark mode** toggle switches to light and back, and the choice survives a reload. In Sequencer view, step numbers have clear space at desktop widths (4/4 → 30 px columns, 5/4 → 24 px, 17/16 → 28 px) and long phrases scroll horizontally instead of colliding.
 

@@ -112,6 +112,8 @@ export interface EnginePattern {
   meter: Meter;
   groove: Groove;
   bpm: number;
+  /** Global swing percentage: 50 = straight, 66 ≈ triplet swing, 75 = hard swing. */
+  swing: number;
   masterVolume: number;
 }
 
@@ -133,6 +135,8 @@ export interface PersistedStudioState {
   groove: Groove;
   /** One global tempo. Nothing in the app changes it automatically. */
   bpm: number;
+  /** One global swing setting (50–75%). Nothing in the app changes it automatically. */
+  swing: number;
   masterVolume: number;
   drone: DroneSettings;
 }
