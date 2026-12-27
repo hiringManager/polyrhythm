@@ -1,75 +1,41 @@
 /*
- * Web Audio engine: 25 ms wake-up scheduler with a 100 ms lookahead horizon.
- * The wake-up timer never triggers a sound directly. Every sample, envelope,
- * filter sweep and drone duck is scheduled on ctx.currentTime-derived times.
+ * Web Audio engine: synthesized fusion/prog drum kit, 25 ms wake-up scheduler
+ * with a 100 ms lookahead horizon. The wake-up timer never triggers a sound
+ * directly. Every drum, envelope and drone automation is scheduled on
+ * ctx.currentTime-derived timestamps.
+ *
+ * Dynamics are plain gain/brightness scaling by hit velocity. There is no
+ * per-accent pitch, filter or decay processing and no sample library to load.
  */
 
 import type {
-  AccentMode,
-  Articulation,
   DroneSettings,
   EnginePattern,
   EngineStatus,
+  Groove,
   Meter,
-  ResolvedHit,
   ScheduledStep,
   TransportStateName,
+  VoiceId,
 } from '../types';
 import {
-  ARTICULATIONS,
   LOOKAHEAD_MS,
   SCHEDULER_INTERVAL_MS,
   cycleDurationSeconds,
-  effectiveSwingTicks,
-  resolveHitsForStep,
   secondsPerTick,
   stepTicks,
 } from './presets';
-import { SAMPLE_VARIANTS } from './sampleManifest';
 
 export interface EngineCallbacks {
   onStatus?: (status: EngineStatus, detail?: string) => void;
-  onKitProgress?: (loaded: number, total: number) => void;
 }
 
 interface VoiceHandle {
+  /** Master gain of one hit; ramped to silence on pause/stop and for hat chokes. */
   gain: GainNode;
-  filter: BiquadFilterNode;
-  panner: StereoPannerNode;
-  sources: AudioBufferSourceNode[];
+  sources: AudioScheduledSourceNode[];
   startTime: number;
-  variantId: string;
-}
-
-/** Stereo placement (audience perspective) for each drum voice. */
-const VOICE_PAN: Record<string, number> = {
-  kick: 0,
-  snareCenter: 0.02,
-  snareCross: -0.04,
-  hatClosed: -0.24,
-  hatOpen: -0.24,
-  hatPedal: -0.24,
-  crash: -0.18,
-  crashChoke: -0.18,
-  rideBell: 0.28,
-  highTom: -0.3,
-  lowTom: 0.18,
-  shaker: 0.32,
-  cowbell: 0.18,
-  claves: -0.32,
-};
-
-/**
- * Pick a sample layer for an accent velocity. Soft hits stay on the soft layer,
- * medium accents (group / neutral / offbeat) use the middle layer where the
- * kit has three, and only true backbeats / downbeats reach the hardest layer.
- */
-export function velocityLayerIndex(velocity: number, layerCount: number): number {
-  if (layerCount <= 1) return 0;
-  if (layerCount === 2) return velocity >= 82 ? 1 : 0;
-  if (velocity < 52) return 0;
-  if (velocity < 100) return 1;
-  return Math.min(2, layerCount - 1);
+  voice: VoiceId;
 }
 
 interface DroneVoice {
@@ -89,6 +55,28 @@ interface DroneGraph {
   lfoFilterDepth: GainNode;
 }
 
+const HAT_VOICES: ReadonlySet<VoiceId> = new Set(['hatClosed', 'hatOpen', 'hatPedal']);
+
+/** Subtle stereo placement for each voice (audience perspective). */
+export const VOICE_PAN: Record<VoiceId, number> = {
+  kick: 0,
+  snare: 0.02,
+  crossStick: -0.04,
+  hatClosed: -0.22,
+  hatOpen: -0.22,
+  hatPedal: -0.22,
+  crash: -0.16,
+  rideBell: 0.26,
+  highTom: -0.26,
+  lowTom: 0.18,
+  shaker: 0.3,
+  cowbell: 0.16,
+  claves: -0.3,
+};
+
+/** Room reverb send level for the drum bus (kept low for a tight sound). */
+export const DRUM_REVERB_SEND = 0.06;
+
 const DRONE_VOICES: Array<{ ratio: number; type: OscillatorType; detune: number; pan: number; gain: number }> = [
   { ratio: 1, type: 'triangle', detune: -4, pan: -0.55, gain: 0.2 },
   { ratio: 1, type: 'sawtooth', detune: 4, pan: 0.55, gain: 0.085 },
@@ -99,6 +87,15 @@ const DRONE_VOICES: Array<{ ratio: number; type: OscillatorType; detune: number;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+/** Plain velocity envelope: fast attack, exponential decay. No pitch or filter automation. */
+function applyEnvelope(param: AudioParam, when: number, peak: number, attack: number, decay: number): void {
+  const safeAttack = Math.max(0.0008, attack);
+  const safeDecay = Math.max(0.012, decay);
+  param.setValueAtTime(0.0001, when);
+  param.exponentialRampToValueAtTime(Math.max(0.0002, peak), when + safeAttack);
+  param.exponentialRampToValueAtTime(0.0001, when + safeAttack + safeDecay);
 }
 
 export class JamEngine {
@@ -112,13 +109,10 @@ export class JamEngine {
   private convolver!: ConvolverNode;
   private reverbSend!: GainNode;
 
+  private noiseBuffer: AudioBuffer | null = null;
+
   private droneNodes: DroneGraph | null = null;
   private lfoOsc: OscillatorNode | null = null;
-
-  private buffers = new Map<string, AudioBuffer>();
-  private kitPromise: Promise<void> | null = null;
-  private kitLoaded = false;
-  private kitLoadedCount = 0;
 
   private pattern: EnginePattern;
   private droneSettings: DroneSettings;
@@ -140,12 +134,11 @@ export class JamEngine {
 
   private voices = new Set<VoiceHandle>();
   private activeOpenHat: VoiceHandle | null = null;
-  private rrCounters = new Map<string, number>();
 
   constructor(pattern: EnginePattern, droneSettings: DroneSettings, callbacks: EngineCallbacks = {}) {
     this.pattern = pattern;
     this.droneSettings = { ...droneSettings };
-    this.structureKey = this.makeStructureKey(pattern.meter);
+    this.structureKey = this.makeStructureKey(pattern.groove, pattern.meter);
     this.callbacks = callbacks;
   }
 
@@ -172,13 +165,10 @@ export class JamEngine {
   }
 
   get isAudioReady(): boolean {
-    return Boolean(this.ctx) && this.kitLoaded && (this.statusValue === 'ready' || this.statusValue === 'suspended');
+    return Boolean(this.ctx) && (this.statusValue === 'ready' || this.statusValue === 'suspended');
   }
 
-  /**
-   * Create/resume the AudioContext and fetch + decode the local sample kit.
-   * Call this synchronously from a real user gesture (pointerdown/keydown/click).
-   */
+  /** Create/resume the AudioContext. Call synchronously from a real user gesture. */
   async unlock(): Promise<void> {
     if (!this.unlockPromise) {
       this.unlockPromise = this.doUnlock().catch((error: unknown) => {
@@ -189,8 +179,6 @@ export class JamEngine {
       });
       return this.unlockPromise;
     }
-    // A previous call (for example a non-activating key gesture) may have resolved while the
-    // context was still suspended. Every later call must retry resume inside the new gesture.
     await this.unlockPromise;
     if (this.ctx && this.ctx.state !== 'running') {
       await this.ctx.resume().catch(() => undefined);
@@ -203,9 +191,12 @@ export class JamEngine {
     return this.ctx?.state ?? 'suspended';
   }
 
-  /** Apply the current studio state. Cheap fields (hits, mode, density, BPM) take effect live. */
+  /**
+   * Apply the current studio state. Tempo, volume and pattern edits take effect
+   * live; a change in phrase length or meter grid restarts cleanly from step 0.
+   */
   setPattern(pattern: EnginePattern): void {
-    const nextKey = this.makeStructureKey(pattern.meter);
+    const nextKey = this.makeStructureKey(pattern.groove, pattern.meter);
     const structureChanged = nextKey !== this.structureKey;
     this.structureKey = nextKey;
     this.pattern = pattern;
@@ -233,21 +224,21 @@ export class JamEngine {
   }
 
   start(): void {
-    if (!this.ctx || !this.kitLoaded) return;
+    if (!this.ctx) return;
     if (this.stateValue === 'playing') return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
+    const totalSteps = this.totalSteps();
     const fromPaused = this.stateValue === 'paused';
     this.stateValue = 'playing';
     this.visualQueue = [];
-    this.gridTime = now + 0.07;
+    this.gridTime = now + 0.06;
     if (fromPaused) {
-      this.nextStepIndex = this.pausedStep % this.pattern.meter.stepsPerCycle;
+      this.nextStepIndex = this.pausedStep % totalSteps;
       this.cycle = this.pausedCycle;
     } else {
       this.nextStepIndex = 0;
       this.cycle = 0;
-      this.rrCounters.clear();
     }
     this.lastAudibleStep = -1;
     this.lastAudibleCycle = this.cycle;
@@ -258,13 +249,13 @@ export class JamEngine {
 
   pause(): void {
     if (!this.ctx || this.stateValue !== 'playing') return;
-    const steps = this.pattern.meter.stepsPerCycle;
+    const totalSteps = this.totalSteps();
     if (this.lastAudibleStep >= 0) {
-      const next = (this.lastAudibleStep + 1) % steps;
+      const next = (this.lastAudibleStep + 1) % totalSteps;
       this.pausedStep = next;
       this.pausedCycle = this.lastAudibleCycle + (next === 0 ? 1 : 0);
     } else {
-      this.pausedStep = this.nextStepIndex % steps;
+      this.pausedStep = this.nextStepIndex % totalSteps;
       this.pausedCycle = this.cycle;
     }
     this.stateValue = 'paused';
@@ -282,7 +273,6 @@ export class JamEngine {
     this.pausedCycle = 0;
     this.lastAudibleStep = -1;
     this.lastAudibleCycle = 0;
-    this.rrCounters.clear();
   }
 
   /** Returns every scheduled step whose timestamp has now arrived (used by requestAnimationFrame). */
@@ -310,17 +300,15 @@ export class JamEngine {
         (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtor) throw new Error('Web Audio is not supported in this browser.');
       this.ctx = new AudioCtor({ latencyHint: 'interactive' });
+      this.noiseBuffer = this.createNoiseBuffer(this.ctx);
       this.buildGraph();
-      this.setStatus('loading', 'Loading sample kit…');
     }
     if (this.ctx.state !== 'running') {
       await this.ctx.resume().catch(() => undefined);
     }
-    await this.loadSamples();
     this.applyDroneSettings(true);
     this.ensureTimer();
-    if (this.ctx.state === 'running') this.setStatus('ready');
-    else this.setStatus('suspended');
+    this.setStatus(this.ctx.state === 'running' ? 'ready' : 'suspended');
   }
 
   private buildGraph(): void {
@@ -335,31 +323,31 @@ export class JamEngine {
     masterHighpass.frequency.value = 28;
     masterHighpass.Q.value = 0.707;
     this.compressor = ctx.createDynamicsCompressor();
-    this.compressor.threshold.value = -10;
-    this.compressor.knee.value = 12;
+    this.compressor.threshold.value = -11;
+    this.compressor.knee.value = 10;
     this.compressor.ratio.value = 3;
     this.compressor.attack.value = 0.003;
-    this.compressor.release.value = 0.18;
+    this.compressor.release.value = 0.16;
     this.masterGain = ctx.createGain();
     this.masterGain.gain.value = clamp(this.pattern.masterVolume, 0, 1);
     this.masterSum.connect(masterHighpass).connect(this.compressor).connect(this.masterGain).connect(ctx.destination);
 
-    // Drum bus with a short, tone-shaped generated room reverb send.
+    // Drum bus with a short, low-level, band-limited room send.
     this.drumBus = ctx.createGain();
-    this.drumBus.gain.value = 1.0;
+    this.drumBus.gain.value = 0.95;
     this.drumBus.connect(this.masterSum);
-    this.convolver = ctx.createConvolver();
-    this.convolver.buffer = this.createRoomImpulse(ctx, 0.95, 3.4);
-    this.reverbSend = ctx.createGain();
-    this.reverbSend.gain.value = 0.09;
     const reverbHighpass = ctx.createBiquadFilter();
     reverbHighpass.type = 'highpass';
-    reverbHighpass.frequency.value = 200;
+    reverbHighpass.frequency.value = 280;
     reverbHighpass.Q.value = 0.7;
     const reverbLowpass = ctx.createBiquadFilter();
     reverbLowpass.type = 'lowpass';
-    reverbLowpass.frequency.value = 7500;
+    reverbLowpass.frequency.value = 6200;
     reverbLowpass.Q.value = 0.7;
+    this.convolver = ctx.createConvolver();
+    this.convolver.buffer = this.createRoomImpulse(ctx, 0.42, 3.6);
+    this.reverbSend = ctx.createGain();
+    this.reverbSend.gain.value = DRUM_REVERB_SEND;
     this.drumBus
       .connect(this.reverbSend)
       .connect(reverbHighpass)
@@ -375,11 +363,23 @@ export class JamEngine {
     };
   }
 
+  /** Two seconds of deterministic white noise reused by every noise-based drum voice. */
+  private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * 2);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let seed = 0x51f15e;
+    for (let i = 0; i < length; i += 1) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      data[i] = (seed / 0x80000000 - 1) * 0.9;
+    }
+    return buffer;
+  }
+
   private createRoomImpulse(ctx: AudioContext, seconds: number, decay: number): AudioBuffer {
     const rate = ctx.sampleRate;
     const length = Math.max(1, Math.floor(rate * seconds));
     const buffer = ctx.createBuffer(2, length, rate);
-    // Small deterministic PRNG so the room is identical on every load.
     let seed = 0x51f15e;
     const nextRandom = (): number => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -390,10 +390,10 @@ export class JamEngine {
       let smoothed = 0;
       for (let i = 0; i < length; i += 1) {
         const t = i / length;
-        const envelope = Math.pow(1 - t, decay) * (1 - Math.exp(-i / (rate * 0.005)));
+        const envelope = Math.pow(1 - t, decay) * (1 - Math.exp(-i / (rate * 0.004)));
         const noise = nextRandom();
-        smoothed = smoothed * 0.36 + noise * 0.64;
-        data[i] = smoothed * envelope * (channel === 0 ? 0.85 : 0.8);
+        smoothed = smoothed * 0.4 + noise * 0.6;
+        data[i] = smoothed * envelope * 0.5;
       }
     }
     return buffer;
@@ -486,7 +486,7 @@ export class JamEngine {
   }
 
   private lfoRate(): number {
-    const cycle = cycleDurationSeconds(this.pattern.meter, this.pattern.bpm);
+    const cycle = cycleDurationSeconds(this.pattern.meter, this.pattern.bpm, this.totalSteps());
     return clamp(1 / Math.max(0.25, cycle), 0.04, 8);
   }
 
@@ -522,80 +522,11 @@ export class JamEngine {
     gain.setTargetAtTime(1, when + 0.07, 0.055);
   }
 
-  /* ----------------------------- sample loading ----------------------------- */
-
-  private async loadSamples(): Promise<void> {
-    if (this.kitLoaded || !this.ctx) return;
-    if (this.kitPromise) return this.kitPromise;
-    const ctx = this.ctx;
-    const files = Array.from(
-      new Set(
-        Object.values(SAMPLE_VARIANTS).flatMap((variant) =>
-          variant.layers.flatMap((layer) => layer.map((entry) => entry.file)),
-        ),
-      ),
-    );
-    this.kitLoadedCount = 0;
-    this.callbacks.onKitProgress?.(0, files.length);
-    this.setStatus('loading', `Loading kit 0 / ${files.length}`);
-    this.kitPromise = (async () => {
-      let cursor = 0;
-      const worker = async (): Promise<void> => {
-        while (cursor < files.length) {
-          const index = cursor;
-          cursor += 1;
-          const file = files[index];
-          const url = new URL(file, document.baseURI).href;
-          const response = await fetch(url);
-          if (!response.ok) throw new Error(`Could not load sample ${file} (HTTP ${response.status}).`);
-          const data = await response.arrayBuffer();
-          const decoded = await this.decodeAudioData(ctx, data);
-          this.buffers.set(file, decoded);
-          this.kitLoadedCount += 1;
-          this.callbacks.onKitProgress?.(this.kitLoadedCount, files.length);
-          this.setStatus('loading', `Loading kit ${this.kitLoadedCount} / ${files.length}`);
-        }
-      };
-      const workerCount = Math.min(6, files.length);
-      await Promise.all(Array.from({ length: workerCount }, () => worker()));
-      this.kitLoaded = true;
-      const uniqueBuffers = new Map(this.buffers).size;
-      if (uniqueBuffers === 0) throw new Error('The sample kit is empty.');
-    })().catch((error: unknown) => {
-      // Allow a later user gesture to retry loading instead of caching the rejection forever.
-      this.kitPromise = null;
-      throw error;
-    });
-    return this.kitPromise;
-  }
-
-  private decodeAudioData(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
-    return new Promise<AudioBuffer>((resolve, reject) => {
-      let settled = false;
-      const ok = (buffer: AudioBuffer): void => {
-        if (!settled) {
-          settled = true;
-          resolve(buffer);
-        }
-      };
-      const fail = (error: unknown): void => {
-        if (!settled) {
-          settled = true;
-          reject(error instanceof Error ? error : new Error('Could not decode an audio sample.'));
-        }
-      };
-      try {
-        const maybePromise = ctx.decodeAudioData(data, ok, fail);
-        if (maybePromise && typeof maybePromise.then === 'function') {
-          maybePromise.then(ok).catch(fail);
-        }
-      } catch (error) {
-        fail(error);
-      }
-    });
-  }
-
   /* ----------------------------- scheduler ----------------------------- */
+
+  private totalSteps(): number {
+    return this.pattern.groove.hitsByStep.length;
+  }
 
   private ensureTimer(): void {
     if (this.timerId !== null) return;
@@ -610,8 +541,8 @@ export class JamEngine {
     }, SCHEDULER_INTERVAL_MS);
   }
 
-  private makeStructureKey(meter: Meter): string {
-    return `${meter.stepsPerCycle}:${meter.subdivision}:${meter.beatUnit}`;
+  private makeStructureKey(groove: Groove, meter: Meter): string {
+    return `${groove.hitsByStep.length}:${meter.subdivision}:${meter.beatUnit}`;
   }
 
   private restartPlayingFromZero(): void {
@@ -619,7 +550,7 @@ export class JamEngine {
     const now = this.ctx.currentTime;
     this.cancelAllVoices(now);
     this.visualQueue = [];
-    this.gridTime = now + 0.07;
+    this.gridTime = now + 0.06;
     this.nextStepIndex = 0;
     this.cycle = 0;
     this.lastAudibleStep = -1;
@@ -633,14 +564,11 @@ export class JamEngine {
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const { meter, groove, bpm } = this.pattern;
-    const steps = meter.stepsPerCycle;
+    const steps = groove.hitsByStep.length;
     if (!Number.isInteger(steps) || steps <= 0) return;
 
-    const stepTickCount = stepTicks(meter);
-    const tickSeconds = secondsPerTick(bpm);
-    const stepSeconds = stepTickCount * tickSeconds;
-    const swingTicks = effectiveSwingTicks(meter, groove);
-    const swingSeconds = swingTicks * tickSeconds;
+    // One global tempo: every step is exactly stepTicks × secondsPerTick(bpm) apart.
+    const stepSeconds = stepTicks(meter) * secondsPerTick(bpm);
     const lookahead = LOOKAHEAD_MS / 1000;
 
     // If the tab was throttled or the machine stalled, drop missed time rather than firing a catch-up burst.
@@ -652,12 +580,11 @@ export class JamEngine {
 
     const horizon = now + lookahead;
     let guard = 0;
-    while (this.gridTime < horizon && guard < 128) {
+    while (this.gridTime < horizon && guard < 160) {
       guard += 1;
       const step = this.nextStepIndex % steps;
       const cycle = this.cycle;
-      const eventTime = this.gridTime + (step % 2 === 1 ? swingSeconds : 0);
-
+      const eventTime = this.gridTime;
       this.nextStepIndex += 1;
       if (this.nextStepIndex >= steps) {
         this.nextStepIndex = 0;
@@ -666,148 +593,232 @@ export class JamEngine {
       if (eventTime >= now - 0.005) {
         this.scheduleStep(step, cycle, eventTime);
       }
-      // BPM is sampled on every loop iteration, so tempo changes apply to the next unscheduled step.
       this.gridTime += stepSeconds;
     }
   }
 
   private scheduleStep(step: number, cycle: number, when: number): void {
-    const { meter, groove, accentMode, density } = this.pattern;
-    const resolved = resolveHitsForStep(meter, groove, step, accentMode, density);
-    const included = resolved.filter((hit) => hit.included);
-    for (const hit of included) {
-      this.triggerSample(hit, when);
+    const { groove } = this.pattern;
+    const hits = groove.hitsByStep[step] ?? [];
+    for (const hit of hits) {
+      this.playVoice(hit.voice, hit.velocity, when);
     }
-    if (included.length > 0 || step === 0) {
+    if (hits.length > 0 || step === 0) {
       const isDownbeat = step === 0;
-      const hasDownbeatAccent = included.some((hit) => hit.articulation === 'downbeat');
-      if (isDownbeat || hasDownbeatAccent) this.scheduleDroneDuck(when);
+      const hasDownbeatKick = hits.some((hit) => hit.lane === 'kick' && hit.velocity >= 0.85);
+      if (isDownbeat || hasDownbeatKick) this.scheduleDroneDuck(when);
     }
-    this.visualQueue.push({ step, cycle, time: when, hits: included });
-    if (this.visualQueue.length > 64) this.visualQueue.splice(0, this.visualQueue.length - 64);
+    this.visualQueue.push({ step, cycle, time: when, hits: [...hits] });
+    if (this.visualQueue.length > 96) this.visualQueue.splice(0, this.visualQueue.length - 96);
   }
 
-  /* ----------------------------- sample playback ----------------------------- */
+  /* ----------------------------- drum synthesis ----------------------------- */
 
-  private triggerSample(hit: ResolvedHit, when: number): void {
+  /**
+   * Synthesize and schedule one drum hit. Velocity scales output level (and a
+   * little brightness) only — voices have fixed pitch, filters and envelopes.
+   */
+  private playVoice(voice: VoiceId, velocity: number, when: number): void {
     const ctx = this.ctx;
-    if (!ctx) return;
-    const variant = SAMPLE_VARIANTS[hit.variant];
-    if (!variant) return;
-    const spec = ARTICULATIONS[hit.articulation];
-    if (!spec) return;
+    const noise = this.noiseBuffer;
+    if (!ctx || !noise) return;
+    const v = clamp(velocity, 0.05, 1);
 
-    const layerCount = variant.layers.length;
-    const layerIndex = Math.min(layerCount - 1, velocityLayerIndex(spec.velocity, layerCount));
-    const layer = variant.layers[layerIndex]?.length ? variant.layers[layerIndex] : variant.layers[0];
-    if (!layer || layer.length === 0) return;
-    const counterKey = `${variant.id}:${layerIndex}`;
-    const rr = this.rrCounters.get(counterKey) ?? 0;
-    this.rrCounters.set(counterKey, rr + 1);
-    const chosen = layer[rr % layer.length];
-    const buffer = this.buffers.get(chosen.file);
-    if (!buffer) return;
+    // Any hat stroke closes a ringing open hat at the new stroke's start time.
+    if (HAT_VOICES.has(voice)) this.chokeOpenHat(when);
 
-    // Hi-hat choke: any hat stroke closes a ringing open hat at the new stroke's start time.
-    if (variant.chokeGroup === 'hat') {
-      this.chokeOpenHat(when);
-    }
+    const out = ctx.createGain();
+    out.gain.value = 1;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = clamp(VOICE_PAN[voice] ?? 0, -1, 1);
+    out.connect(panner).connect(this.drumBus);
 
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    const filter = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    // Start silent so cancelling future automation (pause/stop/preset switch) leaves pending voices muted.
-    gain.gain.value = 0.0001;
+    const sources: AudioScheduledSourceNode[] = [];
+    const stopTimes = new Map<AudioScheduledSourceNode, number>();
+    const reg = <T extends AudioScheduledSourceNode>(source: T, stopAt: number): T => {
+      sources.push(source);
+      stopTimes.set(source, stopAt);
+      source.stop(stopAt);
+      return source;
+    };
 
-    const rate = spec.playbackRate;
-    const startRate = clamp(rate * spec.pitchEnv.start, 0.25, 4);
-    const endRate = clamp(rate * spec.pitchEnv.end, 0.25, 4);
-    source.playbackRate.setValueAtTime(startRate, when);
-    if (Math.abs(endRate - startRate) > 1e-4) {
-      source.playbackRate.exponentialRampToValueAtTime(endRate, when + Math.max(0.005, spec.pitchEnv.time));
-    }
+    const tone = (
+      type: OscillatorType,
+      startHz: number,
+      endHz: number,
+      sweep: number,
+      peak: number,
+      attack: number,
+      decay: number,
+    ): void => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, startHz), when);
+      if (endHz !== startHz) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endHz), when + Math.max(0.005, sweep));
+      const gain = ctx.createGain();
+      applyEnvelope(gain.gain, when, peak, attack, decay);
+      osc.connect(gain).connect(out);
+      osc.start(when);
+      reg(osc, when + attack + decay + 0.04);
+    };
 
-    if (spec.filter.type === 'none') {
-      filter.type = 'allpass';
-      filter.frequency.value = 1000;
-    } else {
-      filter.type = spec.filter.type;
-      filter.Q.value = clamp(spec.filter.q, 0.0001, 30);
-      const nyquist = ctx.sampleRate / 2;
-      const startHz = clamp(spec.filter.startHz, 20, nyquist * 0.92);
-      const endHz = clamp(spec.filter.endHz, 20, nyquist * 0.92);
-      filter.frequency.setValueAtTime(startHz, when);
-      if (Math.abs(endHz - startHz) > 1) {
-        filter.frequency.exponentialRampToValueAtTime(endHz, when + Math.max(0.005, spec.filter.time));
+    const wash = (
+      type: BiquadFilterType,
+      freq: number,
+      q: number,
+      peak: number,
+      attack: number,
+      decay: number,
+    ): void => {
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+      const gain = ctx.createGain();
+      applyEnvelope(gain.gain, when, peak, attack, decay);
+      src.connect(filter).connect(gain).connect(out);
+      src.start(when, Math.random() * 1.5);
+      reg(src, when + attack + decay + 0.04);
+    };
+
+    switch (voice) {
+      case 'kick': {
+        const body = ctx.createOscillator();
+        body.type = 'sine';
+        body.frequency.setValueAtTime(172, when);
+        body.frequency.exponentialRampToValueAtTime(47, when + 0.09);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, when);
+        gain.gain.exponentialRampToValueAtTime(0.98 * v, when + 0.002);
+        gain.gain.exponentialRampToValueAtTime(0.34 * v, when + 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.42);
+        body.connect(gain).connect(out);
+        body.start(when);
+        reg(body, when + 0.44);
+        wash('highpass', 1800, 0.7, 0.22 * v, 0.001, 0.012);
+        break;
+      }
+      case 'snare': {
+        const bright = 0.75 + 0.25 * v;
+        tone('triangle', 215, 186, 0.04, 0.4 * v, 0.001, 0.1);
+        tone('sine', 335, 312, 0.04, 0.18 * v, 0.001, 0.075);
+        wash('bandpass', (1500 + 900 * v) * bright, 0.8, 0.58 * v, 0.001, 0.16);
+        wash('highpass', 5200, 0.8, 0.24 * v, 0.001, 0.055);
+        break;
+      }
+      case 'crossStick': {
+        tone('triangle', 830, 815, 0.01, 0.42 * v, 0.001, 0.028);
+        tone('sine', 1730, 1720, 0.01, 0.24 * v, 0.001, 0.02);
+        wash('bandpass', 2700, 1.8, 0.3 * v, 0.001, 0.022);
+        break;
+      }
+      case 'hatClosed': {
+        wash('highpass', 7600, 0.9, 0.36 * v, 0.001, 0.042);
+        wash('bandpass', 10000, 1.2, 0.15 * v, 0.001, 0.028);
+        break;
+      }
+      case 'hatOpen': {
+        wash('highpass', 7200, 0.9, 0.33 * v, 0.002, 0.34);
+        wash('bandpass', 9800, 1.1, 0.14 * v, 0.002, 0.25);
+        break;
+      }
+      case 'hatPedal': {
+        wash('highpass', 6400, 1.0, 0.27 * v, 0.001, 0.026);
+        wash('bandpass', 8600, 1.2, 0.1 * v, 0.001, 0.02);
+        break;
+      }
+      case 'crash': {
+        wash('highpass', 3300, 0.6, 0.3 * v, 0.002, 0.6);
+        wash('bandpass', 6500, 0.8, 0.16 * v, 0.002, 0.45);
+        break;
+      }
+      case 'rideBell': {
+        const partials: Array<[number, number, number]> = [
+          [735, 0.24, 0.32],
+          [1102, 0.18, 0.28],
+          [1508, 0.12, 0.24],
+          [2305, 0.07, 0.18],
+        ];
+        for (const [freq, peak, decay] of partials) tone('sine', freq, freq, 0.01, peak * v, 0.002, decay);
+        wash('highpass', 6500, 0.8, 0.1 * v, 0.001, 0.04);
+        break;
+      }
+      case 'highTom': {
+        tone('sine', 265, 150, 0.07, 0.86 * v, 0.0015, 0.27);
+        wash('bandpass', 1000, 0.8, 0.1 * v, 0.001, 0.025);
+        break;
+      }
+      case 'lowTom': {
+        tone('sine', 175, 96, 0.085, 0.92 * v, 0.0015, 0.36);
+        wash('bandpass', 650, 0.8, 0.1 * v, 0.001, 0.03);
+        break;
+      }
+      case 'shaker': {
+        wash('bandpass', 6200, 1.3, 0.24 * v, 0.008, 0.06);
+        wash('highpass', 8000, 0.8, 0.1 * v, 0.006, 0.04);
+        break;
+      }
+      case 'cowbell': {
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 860;
+        filter.Q.value = 2.2;
+        const gain = ctx.createGain();
+        applyEnvelope(gain.gain, when, 0.26 * v, 0.001, 0.13);
+        filter.connect(gain).connect(out);
+        for (const freq of [540, 800]) {
+          const osc = ctx.createOscillator();
+          osc.type = 'square';
+          osc.frequency.value = freq;
+          osc.connect(filter);
+          osc.start(when);
+          reg(osc, when + 0.19);
+        }
+        break;
+      }
+      case 'claves': {
+        tone('sine', 2480, 2460, 0.008, 0.34 * v, 0.0008, 0.055);
+        tone('sine', 1240, 1240, 0.008, 0.09 * v, 0.0008, 0.035);
+        break;
+      }
+      default: {
+        // Exhaustive switch: unreachable for valid VoiceId values.
+        break;
       }
     }
 
-    const peakGain = Math.max(0.0003, variant.gain * spec.gain);
-    const naturalDuration = buffer.duration / Math.max(0.25, rate);
-    const baseScale = clamp(spec.decayScale, 0.1, 1.25);
-    // The choked crash accent reuses the crash recording but is cut to a short,
-    // fast-fading stab so it marks beat 1 without ringing through the bar.
-    const chokeScale = variant.chokeSeconds
-      ? variant.chokeSeconds * Math.max(0.25, rate) / Math.max(0.05, buffer.duration)
-      : 1;
-    const scale = Math.min(baseScale, chokeScale);
-    const attack = Math.max(0.0008, spec.attack);
-    const amplitude = gain.gain;
-    amplitude.setValueAtTime(0.0001, when);
-    amplitude.exponentialRampToValueAtTime(peakGain, when + attack);
-
-    let endTime: number;
-    let stopAt: number;
-    if (scale < 0.999) {
-      const cutDuration = Math.max(attack + 0.025, Math.min(naturalDuration, buffer.duration * scale));
-      const holdEnd = when + Math.max(attack + 0.008, cutDuration * 0.55);
-      endTime = when + Math.max(cutDuration, holdEnd - when + 0.012);
-      amplitude.setValueAtTime(peakGain, holdEnd);
-      amplitude.exponentialRampToValueAtTime(0.0001, endTime);
-      stopAt = endTime + 0.03;
-    } else {
-      endTime = when + Math.max(naturalDuration, attack + 0.02);
-      const fadeDuration = Math.min(0.025, Math.max(0.006, naturalDuration * 0.1));
-      const fadeStart = Math.max(when + attack + 0.002, endTime - fadeDuration);
-      amplitude.setValueAtTime(peakGain, fadeStart);
-      amplitude.linearRampToValueAtTime(0.0001, endTime);
-      stopAt = endTime + 0.01;
+    // Attach cleanup to the longest-running source of this hit.
+    const finalSource = sources.reduce<AudioScheduledSourceNode | null>((best, source) => {
+      if (!best) return source;
+      return (stopTimes.get(source) ?? 0) >= (stopTimes.get(best) ?? 0) ? source : best;
+    }, null);
+    if (!finalSource) {
+      try {
+        out.disconnect();
+        panner.disconnect();
+      } catch {
+        // already disconnected
+      }
+      return;
     }
 
-    const panner = ctx.createStereoPanner();
-    panner.pan.value = clamp(VOICE_PAN[variant.id] ?? 0, -1, 1);
-    source.connect(filter).connect(gain).connect(panner).connect(this.drumBus);
-
-    const handle: VoiceHandle = {
-      gain,
-      filter,
-      panner,
-      sources: [source],
-      startTime: when,
-      variantId: variant.id,
-    };
+    const handle: VoiceHandle = { gain: out, sources, startTime: when, voice };
     this.voices.add(handle);
-    source.onended = () => {
+    finalSource.onended = () => {
       this.voices.delete(handle);
       if (this.activeOpenHat === handle) this.activeOpenHat = null;
       try {
-        source.disconnect();
-        filter.disconnect();
-        gain.disconnect();
+        out.disconnect();
         panner.disconnect();
       } catch {
         // already disconnected
       }
     };
-
-    const startAt = Math.max(when, ctx.currentTime);
-    source.start(startAt);
-    // AudioBufferSourceNode.stop() is only legal after start(), even when both times are in the future.
-    source.stop(Math.max(stopAt, startAt + 0.01));
-
-    if (variant.chokeGroup === 'hat') {
-      this.activeOpenHat = variant.id === 'hatOpen' ? handle : null;
+    if (HAT_VOICES.has(voice)) {
+      this.activeOpenHat = voice === 'hatOpen' ? handle : null;
     }
   }
 
@@ -817,12 +828,11 @@ export class JamEngine {
     this.activeOpenHat = null;
     if (when <= open.startTime + 0.002) return;
     const safeWhen = Math.max(when, this.ctx.currentTime + 0.002);
-    const param = open.gain.gain;
     try {
+      const param = open.gain.gain;
       param.cancelScheduledValues(safeWhen);
-      param.setTargetAtTime(0.0001, safeWhen, 0.004);
-      const stopAt = safeWhen + 0.03;
-      for (const source of open.sources) source.stop(stopAt);
+      param.setTargetAtTime(0.0001, safeWhen, 0.008);
+      for (const source of open.sources) source.stop(safeWhen + 0.05);
     } catch {
       // If the voice has already ended or cannot be stopped, it will finish naturally.
     }
@@ -853,23 +863,4 @@ export class JamEngine {
   }
 }
 
-/** Exposed for unit tests and documentation of the accent articulation contract. */
-export function articulationChangesBeyondGain(a: Articulation, b: Articulation): boolean {
-  const left = ARTICULATIONS[a];
-  const right = ARTICULATIONS[b];
-  if (!left || !right) return false;
-  return (
-    left.gain !== right.gain ||
-    left.velocity !== right.velocity ||
-    left.playbackRate !== right.playbackRate ||
-    left.decayScale !== right.decayScale ||
-    left.voice !== right.voice ||
-    left.pitchEnv.start !== right.pitchEnv.start ||
-    left.pitchEnv.end !== right.pitchEnv.end ||
-    left.filter.type !== right.filter.type ||
-    left.filter.startHz !== right.filter.startHz ||
-    left.filter.endHz !== right.filter.endHz
-  );
-}
-
-export type { AccentMode, Meter };
+export type { EnginePattern, Meter };

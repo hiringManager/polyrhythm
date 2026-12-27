@@ -2,38 +2,42 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  ACCENT_LABELS,
-  ARTICULATIONS,
   BUILTIN_GROOVES,
   BUILTIN_METERS,
+  DEFAULT_BPM,
+  LANE_INFO,
+  MAX_BPM,
+  MAX_METER_STEPS,
+  MAX_PHRASE_BARS,
+  MIN_BPM,
   RATIO_OPTIONS,
+  VELOCITY,
+  VOICE_INFO,
   choosePolySubdivision,
-  clampBpmToGroove,
+  clampBpm,
   cloneGroove,
   cloneMeter,
   createBasicGroove,
   cycleDurationSeconds,
   cycleQuarterBeats,
-  deterministicFillRank,
-  effectiveSwingTicks,
   getBuiltinGroove,
   getBuiltinGroovesForMeter,
   getBuiltinMeter,
+  grooveLength,
   isGrooveEdited,
   isRatioAllowed,
   lcm,
   makePolyrhythmGroove,
   makePolyrhythmMeter,
-  nextCellAccent,
+  midiVelocity,
   parseMeterDraft,
-  resolveHitsForStep,
   stepDurationSeconds,
-  stepStartTicks,
   stepTicks,
   validateGroove,
   validateMeter,
   wasMeterCustomised,
 } from '../src/audio/presets';
+import { DRUM_REVERB_SEND, VOICE_PAN } from '../src/audio/engine';
 import {
   buildMidiFile,
   createDefaultStudioState,
@@ -41,20 +45,18 @@ import {
   parseStoredStudio,
   serializeProject,
 } from '../src/io';
-import { SAMPLE_KIT_VERSION, SAMPLE_VARIANTS } from '../src/audio/sampleManifest';
-import { velocityLayerIndex } from '../src/audio/engine';
-import { ACCENTS, LANE_IDS, type Groove, type LaneId } from '../src/types';
+import { LANE_IDS, PROJECT_SCHEMA_VERSION, VOICES, type Groove, type LaneId, type VoiceId } from '../src/types';
 
-const allBuiltins = () => BUILTIN_METERS.flatMap((meter) => getBuiltinGroovesForMeter(meter.id));
-
-const hitsAt = (groove: Groove, step: number, lane: LaneId) =>
-  groove.hitsByStep[step].filter((hit) => hit.lane === lane);
-
+const hitsAt = (groove: Groove, step: number, lane: LaneId) => groove.hitsByStep[step].filter((hit) => hit.lane === lane);
 const stepsWithLane = (groove: Groove, lane: LaneId): number[] =>
   groove.hitsByStep.flatMap((hits, step) => (hits.some((hit) => hit.lane === lane) ? [step] : []));
-
-const accentAt = (groove: Groove, step: number, lane: LaneId): string | undefined =>
-  groove.hitsByStep[step].find((hit) => hit.lane === lane)?.accent;
+const stepsWithVoice = (groove: Groove, voice: VoiceId): number[] =>
+  groove.hitsByStep.flatMap((hits, step) => (hits.some((hit) => hit.voice === voice) ? [step] : []));
+/** Snare backbeats: snare-lane steps played at firm velocity (excludes ghost notes and soft pickups). */
+const backbeats = (groove: Groove): number[] =>
+  stepsWithLane(groove, 'snare').filter((step) => hitsAt(groove, step, 'snare')[0].velocity >= 0.85);
+const signatureOf = (meter: (typeof BUILTIN_METERS)[number]) =>
+  `${meter.stepsPerCycle / meter.subdivision}/${meter.beatUnit}`;
 
 function parseTrack(bytes: Uint8Array): {
   division: number;
@@ -63,7 +65,6 @@ function parseTrack(bytes: Uint8Array): {
   tempo?: number;
   timeSignature?: number[];
   trackName?: string;
-  markers: Array<{ tick: number; text: string }>;
   noteOns: Array<{ tick: number; channel: number; note: number; velocity: number }>;
   noteOffs: Array<{ tick: number; note: number }>;
   endTick: number;
@@ -72,16 +73,16 @@ function parseTrack(bytes: Uint8Array): {
   const decoder = new TextDecoder();
   const ascii = (offset: number, length: number) => decoder.decode(bytes.subarray(offset, offset + length));
   expect(ascii(0, 4)).toBe('MThd');
-  const division = view.getUint16(12);
+  expect(view.getUint32(4)).toBe(6);
   const format = view.getUint16(8);
   const tracks = view.getUint16(10);
+  const division = view.getUint16(12);
   expect(ascii(14, 4)).toBe('MTrk');
   const trackLength = view.getUint32(18);
   let pos = 22;
   const end = pos + trackLength;
   let tick = 0;
   let running = 0;
-  const markers: Array<{ tick: number; text: string }> = [];
   const noteOns: Array<{ tick: number; channel: number; note: number; velocity: number }> = [];
   const noteOffs: Array<{ tick: number; note: number }> = [];
   let tempo: number | undefined;
@@ -114,20 +115,10 @@ function parseTrack(bytes: Uint8Array): {
       const length = readVarLen();
       const payload = bytes.subarray(pos, pos + length);
       pos += length;
-      if (type === 0x51) {
-        tempo = (payload[0] << 16) | (payload[1] << 8) | payload[2];
-      } else if (type === 0x58) {
-        timeSignature = Array.from(payload);
-      } else if (type === 0x03) {
-        trackName = decoder.decode(payload);
-      } else if (type === 0x06) {
-        markers.push({ tick, text: decoder.decode(payload) });
-      } else if (type === 0x2f) {
-        break;
-      }
-    } else if (status === 0xf0 || status === 0xf7) {
-      const length = readVarLen();
-      pos += length;
+      if (type === 0x51) tempo = (payload[0] << 16) | (payload[1] << 8) | payload[2];
+      else if (type === 0x58) timeSignature = Array.from(payload);
+      else if (type === 0x03) trackName = decoder.decode(payload);
+      else if (type === 0x2f) break;
     } else {
       const type = status & 0xf0;
       const channel = status & 0x0f;
@@ -138,69 +129,63 @@ function parseTrack(bytes: Uint8Array): {
       else if (type === 0x80 || (type === 0x90 && velocity === 0)) noteOffs.push({ tick, note });
     }
   }
-  return { division, format, tracks, tempo, timeSignature, trackName, markers, noteOns, noteOffs, endTick: tick };
+  return { division, format, tracks, tempo, timeSignature, trackName, noteOns, noteOffs, endTick: tick };
 }
 
 describe('meters and 24-PPQN timing', () => {
-  it('keeps every built-in meter structurally valid and sums groups to stepsPerCycle', () => {
+  it('keeps every built-in meter structurally valid with 6-tick 16th steps', () => {
+    expect(BUILTIN_METERS).toHaveLength(25);
     for (const meter of BUILTIN_METERS) {
       expect(validateMeter(meter), meter.id).toEqual([]);
-      expect(meter.stepsPerCycle).toBe(meter.groups.reduce((a, b) => a + b, 0));
-      expect(meter.accentsByStep).toHaveLength(meter.stepsPerCycle);
-      expect(Number.isInteger(stepTicks(meter))).toBe(true);
+      expect(meter.stepsPerCycle, meter.id).toBe(meter.groups.reduce((a, b) => a + b, 0));
+      expect(stepTicks(meter), meter.id).toBe(6);
+      expect(meter.stepsPerCycle, meter.id).toBeLessThanOrEqual(MAX_METER_STEPS);
     }
   });
 
-  it('matches the documented 24-PPQN meter table for the fusion and prog library', () => {
+  it('matches the documented meter table', () => {
     const table = [
-      // id, beatUnit, steps, subdivision, groups, ticksPerStep, cycleTicks
-      ['meter-44', 4, 16, 4, [4, 4, 4, 4], 6, 96],
-      ['meter-34', 4, 12, 4, [4, 4, 4], 6, 72],
-      ['meter-24', 4, 8, 4, [4, 4], 6, 48],
-      ['meter-54', 4, 20, 4, [12, 8], 6, 120],
-      ['meter-54-23', 4, 20, 4, [8, 12], 6, 120],
-      ['meter-64', 4, 24, 4, [12, 12], 6, 144],
-      ['meter-74', 4, 28, 4, [16, 12], 6, 168],
-      ['meter-94', 4, 36, 4, [12, 12, 12], 6, 216],
-      ['meter-58', 8, 10, 2, [4, 6], 6, 60],
-      ['meter-58-32', 8, 10, 2, [6, 4], 6, 60],
-      ['meter-68', 8, 12, 2, [6, 6], 6, 72],
-      ['meter-78', 8, 14, 2, [4, 4, 6], 6, 84],
-      ['meter-78-322', 8, 14, 2, [6, 4, 4], 6, 84],
-      ['meter-78-232', 8, 14, 2, [4, 6, 4], 6, 84],
-      ['meter-98', 8, 18, 2, [6, 6, 6], 6, 108],
-      ['meter-98-2223', 8, 18, 2, [4, 4, 4, 6], 6, 108],
-      ['meter-118', 8, 22, 2, [6, 6, 6, 4], 6, 132],
-      ['meter-128', 8, 24, 2, [6, 6, 6, 6], 6, 144],
-      ['meter-138', 8, 26, 2, [6, 6, 6, 8], 6, 156],
-      ['meter-158', 8, 30, 2, [6, 6, 6, 6, 6], 6, 180],
-      ['meter-516', 16, 5, 1, [2, 3], 6, 30],
-      ['meter-716', 16, 7, 1, [2, 2, 3], 6, 42],
-      ['meter-916', 16, 9, 1, [3, 3, 3], 6, 54],
-      ['meter-1116', 16, 11, 1, [3, 3, 3, 2], 6, 66],
-      ['meter-1316', 16, 13, 1, [3, 3, 3, 4], 6, 78],
-      ['meter-1516', 16, 15, 1, [4, 4, 4, 3], 6, 90],
-      ['meter-1716', 16, 17, 1, [4, 4, 4, 5], 6, 102],
-      ['meter-poly-34', 4, 12, 4, [4, 4, 4], 6, 72],
+      // id, beatUnit, subdivision, stepsPerCycle, groups
+      ['meter-44', 4, 4, 16, [4, 4, 4, 4]],
+      ['meter-34', 4, 4, 12, [4, 4, 4]],
+      ['meter-24', 4, 4, 8, [4, 4]],
+      ['meter-54', 4, 4, 20, [12, 8]],
+      ['meter-54-23', 4, 4, 20, [8, 12]],
+      ['meter-64', 4, 4, 24, [12, 12]],
+      ['meter-74', 4, 4, 28, [16, 12]],
+      ['meter-94', 4, 4, 36, [12, 12, 12]],
+      ['meter-58', 8, 2, 10, [4, 6]],
+      ['meter-68', 8, 2, 12, [6, 6]],
+      ['meter-78', 8, 2, 14, [4, 4, 6]],
+      ['meter-78-322', 8, 2, 14, [6, 4, 4]],
+      ['meter-98', 8, 2, 18, [6, 6, 6]],
+      ['meter-118', 8, 2, 22, [6, 6, 6, 4]],
+      ['meter-128', 8, 2, 24, [6, 6, 6, 6]],
+      ['meter-138', 8, 2, 26, [6, 6, 6, 8]],
+      ['meter-158', 8, 2, 30, [6, 6, 6, 6, 6]],
+      ['meter-516', 16, 1, 5, [2, 3]],
+      ['meter-716', 16, 1, 7, [2, 2, 3]],
+      ['meter-916', 16, 1, 9, [3, 3, 3]],
+      ['meter-1116', 16, 1, 11, [3, 3, 3, 2]],
+      ['meter-1316', 16, 1, 13, [3, 3, 3, 4]],
+      ['meter-1516', 16, 1, 15, [4, 4, 4, 3]],
+      ['meter-1716', 16, 1, 17, [4, 4, 4, 5]],
+      ['meter-poly-34', 4, 4, 12, [4, 4, 4]],
     ] as const;
-    expect(BUILTIN_METERS).toHaveLength(table.length);
-    for (const [id, beatUnit, steps, subdivision, groups, ticks, cycleTicks] of table) {
+    for (const [id, beatUnit, subdivision, steps, groups] of table) {
       const meter = getBuiltinMeter(id)!;
       expect(meter, id).toBeDefined();
-      expect(meter.beatUnit).toBe(beatUnit);
-      expect(meter.stepsPerCycle).toBe(steps);
-      expect(meter.subdivision).toBe(subdivision);
-      expect(meter.groups).toEqual([...groups]);
-      expect(stepTicks(meter)).toBe(ticks);
-      expect(steps * ticks).toBe(cycleTicks);
-      expect(meter.accentsByStep).toHaveLength(steps);
+      expect(meter.beatUnit, id).toBe(beatUnit);
+      expect(meter.subdivision, id).toBe(subdivision);
+      expect(meter.stepsPerCycle, id).toBe(steps);
+      expect(meter.groups, id).toEqual([...groups]);
+      expect(stepTicks(meter), id).toBe(6);
     }
   });
 
-  it('covers every reasonable western time signature with at least one valid grouping', () => {
-    const signatureOf = (meter: (typeof BUILTIN_METERS)[number]) =>
-      `${meter.stepsPerCycle / meter.subdivision}/${meter.beatUnit}`;
-    const signatures = new Set(BUILTIN_METERS.filter((meter) => !meter.polyrhythm).map(signatureOf));
+  it('covers every reasonable Western time signature and ships at least one groove per meter', () => {
+    const straight = BUILTIN_METERS.filter((meter) => !meter.polyrhythm);
+    const signatures = new Set(straight.map(signatureOf));
     for (const expected of [
       '4/4', '3/4', '2/4', '5/4', '6/4', '7/4', '9/4',
       '5/8', '6/8', '7/8', '9/8', '11/8', '12/8', '13/8', '15/8',
@@ -208,163 +193,115 @@ describe('meters and 24-PPQN timing', () => {
     ]) {
       expect(signatures.has(expected), expected).toBe(true);
     }
-    // Multiple common groupings are authored for the signatures where they matter most.
     const groupings = (signature: string) =>
-      BUILTIN_METERS.filter((meter) => !meter.polyrhythm && signatureOf(meter) === signature).map((meter) => meter.metricLabel).sort();
+      straight.filter((meter) => signatureOf(meter) === signature).map((meter) => meter.metricLabel).sort();
     expect(groupings('5/4')).toEqual(['2+3', '3+2']);
-    expect(groupings('5/8')).toEqual(['2+3', '3+2']);
-    expect(groupings('7/8')).toEqual(['2+2+3', '2+3+2', '3+2+2']);
-    expect(groupings('9/8')).toEqual(['2+2+2+3', '3+3+3']);
+    expect(groupings('7/8')).toEqual(['2+2+3', '3+2+2']);
     expect(new Set(BUILTIN_METERS.map((meter) => meter.id)).size).toBe(BUILTIN_METERS.length);
     expect(new Set(BUILTIN_METERS.map((meter) => meter.name)).size).toBe(BUILTIN_METERS.length);
-  });
-
-  it('expresses metric groupings as whole pulses with the documented labels', () => {
-    const expectations: Record<string, { pulses: string; label: string }> = {
-      'meter-44': { pulses: '1+1+1+1', label: '4/4' },
-      'meter-34': { pulses: '1+1+1', label: '3/4' },
-      'meter-24': { pulses: '1+1', label: '2/4' },
-      'meter-54': { pulses: '3+2', label: '3+2' },
-      'meter-54-23': { pulses: '2+3', label: '2+3' },
-      'meter-64': { pulses: '3+3', label: '3+3' },
-      'meter-74': { pulses: '4+3', label: '4+3' },
-      'meter-94': { pulses: '3+3+3', label: '3+3+3' },
-      'meter-58': { pulses: '2+3', label: '2+3' },
-      'meter-68': { pulses: '3+3', label: '3+3' },
-      'meter-78': { pulses: '2+2+3', label: '2+2+3' },
-      'meter-78-322': { pulses: '3+2+2', label: '3+2+2' },
-      'meter-78-232': { pulses: '2+3+2', label: '2+3+2' },
-      'meter-98': { pulses: '3+3+3', label: '3+3+3' },
-      'meter-98-2223': { pulses: '2+2+2+3', label: '2+2+2+3' },
-      'meter-118': { pulses: '3+3+3+2', label: '3+3+3+2' },
-      'meter-128': { pulses: '3+3+3+3', label: '3+3+3+3' },
-      'meter-138': { pulses: '3+3+3+4', label: '3+3+3+4' },
-      'meter-158': { pulses: '3+3+3+3+3', label: '3+3+3+3+3' },
-      'meter-516': { pulses: '2+3', label: '2+3' },
-      'meter-716': { pulses: '2+2+3', label: '2+2+3' },
-      'meter-916': { pulses: '3+3+3', label: '3+3+3' },
-      'meter-1116': { pulses: '3+3+3+2', label: '3+3+3+2' },
-      'meter-1316': { pulses: '3+3+3+4', label: '3+3+3+4' },
-      'meter-1516': { pulses: '4+4+4+3', label: '4+4+4+3' },
-      'meter-1716': { pulses: '4+4+4+5', label: '4+4+4+5' },
-    };
-    for (const [id, expected] of Object.entries(expectations)) {
-      const meter = getBuiltinMeter(id)!;
-      expect(meter.groups.map((group) => group / meter.subdivision).join('+'), id).toBe(expected.pulses);
-      expect(meter.metricLabel, id).toBe(expected.label);
-      // The first step is the downbeat, later group starts are group accents, everything else ghost.
-      const starts = new Set<number>();
-      let cursor = 0;
-      for (const group of meter.groups) {
-        starts.add(cursor);
-        cursor += group;
-      }
-      meter.accentsByStep.forEach((accent, step) => {
-        if (step === 0) expect(accent, `${id}@0`).toBe('downbeat');
-        else if (starts.has(step)) expect(accent, `${id}@${step}`).toBe('group');
-        else expect(accent, `${id}@${step}`).toBe('ghost');
-      });
+    for (const meter of BUILTIN_METERS) {
+      expect(getBuiltinGroovesForMeter(meter.id).length, meter.id).toBeGreaterThan(0);
     }
-    const poly = getBuiltinMeter('meter-poly-34')!;
-    expect(poly.metricLabel).toBe('3:4');
-    expect(poly.polyrhythm?.lcm).toBe(12);
-    expect(poly.accentsByStep[0]).toBe('apex');
   });
 
-  it('computes seconds from BPM, beat unit and subdivision for every family', () => {
+  it('computes phrase timing from steps, BPM and the 24-PPQN grid', () => {
     const m44 = getBuiltinMeter('meter-44')!;
     expect(stepDurationSeconds(m44, 120)).toBeCloseTo(0.125, 10);
-    expect(cycleDurationSeconds(m44, 120)).toBeCloseTo(2, 10);
-    // Every built-in meter is a 6-tick (16th-note) grid, so one cell is always 1/8 s at 120 BPM.
-    for (const meter of BUILTIN_METERS) expect(stepTicks(meter), meter.id).toBe(6);
+    expect(cycleQuarterBeats(m44, 16)).toBe(4);
+    expect(cycleQuarterBeats(m44, 32)).toBe(8);
+    expect(cycleDurationSeconds(m44, 120, 32)).toBeCloseTo(4, 10);
+    expect(cycleDurationSeconds(m44, DEFAULT_BPM, 32)).toBeCloseTo((32 * 6 * 60) / (DEFAULT_BPM * 24), 10);
     const m78 = getBuiltinMeter('meter-78')!;
-    expect(cycleQuarterBeats(m78)).toBe(3.5);
-    expect(cycleDurationSeconds(m78, 120)).toBeCloseTo(1.75, 10);
-    const m54 = getBuiltinMeter('meter-54')!;
-    expect(cycleQuarterBeats(m54)).toBe(5);
-    expect(cycleDurationSeconds(m54, 120)).toBeCloseTo(2.5, 10);
+    expect(cycleQuarterBeats(m78, 28)).toBe(7);
+    expect(cycleDurationSeconds(m78, 120, 28)).toBeCloseTo(3.5, 10);
     const m118 = getBuiltinMeter('meter-118')!;
-    expect(cycleQuarterBeats(m118)).toBe(5.5);
-    expect(cycleDurationSeconds(m118, 120)).toBeCloseTo(2.75, 10);
+    expect(cycleQuarterBeats(m118, 44)).toBe(11);
+    expect(cycleDurationSeconds(m118, 120, 44)).toBeCloseTo(5.5, 10);
     const m1716 = getBuiltinMeter('meter-1716')!;
-    expect(cycleQuarterBeats(m1716)).toBe(4.25);
-    expect(cycleDurationSeconds(m1716, 60)).toBeCloseTo(4.25, 10);
+    expect(cycleQuarterBeats(m1716, 34)).toBe(8.5);
     const m128 = getBuiltinMeter('meter-128')!;
-    expect(cycleQuarterBeats(m128)).toBe(6);
-    expect(cycleDurationSeconds(m128, 60)).toBeCloseTo(6, 10);
+    expect(cycleQuarterBeats(m128, 48)).toBe(12);
+  });
+});
+
+describe('tempo: one global setting that never moves on its own', () => {
+  it('clamps and rounds tempo only inside the global 40–220 range', () => {
+    expect(MIN_BPM).toBe(40);
+    expect(MAX_BPM).toBe(220);
+    expect(DEFAULT_BPM).toBe(100);
+    expect(clampBpm(104.4)).toBe(104);
+    expect(clampBpm(103.6)).toBe(104);
+    expect(clampBpm(999)).toBe(220);
+    expect(clampBpm(-5)).toBe(40);
+    expect(clampBpm(Number.NaN)).toBe(DEFAULT_BPM);
   });
 
-  it('applies swing as exact 24-PPQN tick delays only on 6-tick grids', () => {
-    const m44 = getBuiltinMeter('meter-44')!;
-    const swung = { swingTicks: 2 };
-    expect(effectiveSwingTicks(m44, swung)).toBe(2);
-    expect(stepStartTicks(m44, swung, 0)).toBe(0);
-    expect(stepStartTicks(m44, swung, 1)).toBe(8); // 6 + 2 ticks
-    expect(stepStartTicks(m44, swung, 2)).toBe(12);
-    expect(stepStartTicks(m44, swung, 3)).toBe(20);
-    expect(stepStartTicks(m44, swung, 16)).toBe(96); // cycle length unchanged
-    // 8th-note pulses without subdivision are 12-tick steps: swing does not apply.
-    const eighthPulse = parseMeterDraft({ name: '8th pulse', beatUnit: 8, subdivision: 1, groupsText: '4+4' }).meter!;
-    expect(stepTicks(eighthPulse)).toBe(12);
-    expect(effectiveSwingTicks(eighthPulse, swung)).toBe(0);
-    expect(stepStartTicks(eighthPulse, swung, 1)).toBe(12);
+  it('has no per-groove tempo or tempo-changing fields and defaults to 100 BPM', () => {
+    for (const groove of BUILTIN_GROOVES) {
+      const record = groove as unknown as Record<string, unknown>;
+      expect('bpm' in record, groove.id).toBe(false);
+      expect('bpmRange' in record, groove.id).toBe(false);
+      expect('swingTicks' in record, groove.id).toBe(false);
+    }
+    const state = createDefaultStudioState();
+    expect(state.bpm).toBe(100);
+    expect(state.version).toBe(2);
+    expect('accentMode' in state).toBe(false);
+    expect('density' in state).toBe(false);
+  });
+
+  it('keeps the same BPM through every built-in groove and meter transition in data', () => {
+    // Pure data check: selecting arbitrary meter/groove pairs never carries a tempo, so the UI cannot change it.
+    const state = createDefaultStudioState();
+    const visited = new Set<string>();
+    for (const meter of BUILTIN_METERS) {
+      for (const groove of getBuiltinGroovesForMeter(meter.id)) {
+        state.meter = cloneMeter(meter);
+        state.groove = cloneGroove(groove);
+        visited.add(groove.id);
+        expect(state.bpm).toBe(100);
+      }
+    }
+    expect(visited.size).toBe(BUILTIN_GROOVES.length);
   });
 });
 
 describe('polyrhythms', () => {
-  it('uses lcm(A, B) pulses per cycle with deterministic apex steps', () => {
+  it('builds the 3:4 meter with lcm-based pulses and deterministic coincidences', () => {
     const meter = getBuiltinMeter('meter-poly-34')!;
     expect(validateMeter(meter)).toEqual([]);
-    expect(meter.polyrhythm).toMatchObject({
-      a: 3,
-      b: 4,
-      lcm: 12,
-      aPulseSteps: [0, 4, 8],
-      bPulseSteps: [0, 3, 6, 9],
-      apexSteps: [0],
-    });
-    expect(meter.stepsPerCycle).toBe(12);
-    expect(meter.groups).toEqual([4, 4, 4]);
+    expect(meter.polyrhythm).toEqual({ a: 3, b: 4, lcm: 12, aPulseSteps: [0, 4, 8], bPulseSteps: [0, 3, 6, 9], apexSteps: [0] });
+    const generated = makePolyrhythmMeter(3, 4);
+    expect(generated.stepsPerCycle).toBe(12);
+    expect(generated.subdivision).toBe(4);
+    expect(generated.builtin).toBe(false);
   });
 
-  it('generates consistent meters and grooves for every curated ratio', () => {
+  it('generates valid meters and grooves for every curated ratio', () => {
     for (const option of RATIO_OPTIONS) {
       expect(lcm(option.a, option.b)).toBe(option.lcm);
       const meter = makePolyrhythmMeter(option.a, option.b);
       expect(validateMeter(meter), `${option.a}:${option.b}`).toEqual([]);
       expect(meter.stepsPerCycle).toBe(option.lcm);
-      expect(meter.groups.reduce((a, b) => a + b, 0)).toBe(option.lcm);
-      expect(meter.polyrhythm?.apexSteps[0]).toBe(0);
-      const expectedApex = meter.polyrhythm!.aPulseSteps.filter((step) => meter.polyrhythm!.bPulseSteps.includes(step));
-      expect(meter.polyrhythm?.apexSteps).toEqual(expectedApex);
       const groove = makePolyrhythmGroove(meter);
       expect(validateGroove(groove, meter), `${option.a}:${option.b}`).toEqual([]);
-      expect(stepsWithLane(groove, 'kick')).toEqual(meter.polyrhythm!.aPulseSteps);
-      expect(stepsWithLane(groove, 'cymbal')).toEqual(meter.polyrhythm!.apexSteps);
-      // B-layer hits that are not coincidences become snare hits.
-      const expectedSnare = meter.polyrhythm!.bPulseSteps.filter(
-        (step) => !meter.polyrhythm!.aPulseSteps.includes(step),
-      );
-      expect(stepsWithLane(groove, 'snare')).toEqual(expectedSnare);
+      expect(groove.bars).toBe(1);
+      expect(grooveLength(groove)).toBe(option.lcm);
+      expect(stepsWithVoice(groove, 'kick')).toEqual(meter.polyrhythm!.aPulseSteps);
+      expect(stepsWithVoice(groove, 'rideBell')).toEqual(meter.polyrhythm!.apexSteps);
+      const expectedSnare = meter.polyrhythm!.bPulseSteps.filter((step) => !meter.polyrhythm!.aPulseSteps.includes(step));
+      expect(stepsWithVoice(groove, 'snare')).toEqual(expectedSnare);
       expect(Number.isInteger(stepTicks(meter))).toBe(true);
-      // Polyrhythm grooves only use the Western accent grammar.
-      for (const accent of meter.accentsByStep) expect(ACCENTS).toContain(accent);
-      for (const hits of groove.hitsByStep) for (const hit of hits) expect(ACCENTS).toContain(hit.accent);
     }
   });
 
-  it('handles non-coprime A:B ratios with multiple coincidences', () => {
+  it('handles non-coprime ratios, rejects unsupported ones and validates metadata', () => {
     const meter = makePolyrhythmMeter(2, 4);
-    expect(meter.polyrhythm?.lcm).toBe(4);
-    expect(meter.polyrhythm?.aPulseSteps).toEqual([0, 2]);
-    expect(meter.polyrhythm?.bPulseSteps).toEqual([0, 1, 2, 3]);
-    expect(meter.polyrhythm?.apexSteps).toEqual([0, 2]);
+    expect(meter.polyrhythm).toEqual({ a: 2, b: 4, lcm: 4, aPulseSteps: [0, 2], bPulseSteps: [0, 1, 2, 3], apexSteps: [0, 2] });
     expect(validateMeter(meter)).toEqual([]);
-  });
-
-  it('rejects unsupported ratios and invalid polyrhythm metadata', () => {
     expect(isRatioAllowed(3, 4)).toBe(true);
-    expect(isRatioAllowed(8, 7)).toBe(false);
+    expect(isRatioAllowed(6, 8)).toBe(true);
+    expect(isRatioAllowed(8, 7)).toBe(false); // lcm 56 > 30
     expect(isRatioAllowed(1, 4)).toBe(false);
     expect(() => makePolyrhythmMeter(8, 7)).toThrow();
     const broken = cloneMeter(getBuiltinMeter('meter-poly-34')!);
@@ -375,125 +312,109 @@ describe('polyrhythms', () => {
   });
 
   it('chooses whole-tick subdivisions for generated ratios', () => {
-    for (const [a, b] of [[3, 4], [4, 5], [5, 4], [3, 5], [5, 6], [2, 3], [7, 4]]) {
+    for (const [a, b] of [[3, 4], [4, 5], [5, 4], [3, 5], [5, 6], [2, 3], [7, 4], [6, 8]]) {
       const total = lcm(a, b);
       const subdivision = choosePolySubdivision(total);
       expect(total % subdivision).toBe(0);
-      expect((24 * 4) / (4 * subdivision) % 1).toBe(0);
+      expect(((24 * 4) / (4 * subdivision)) % 1).toBe(0);
     }
   });
 });
 
-describe('groove library accuracy (fusion & prog)', () => {
-  // Every groove's kick positions and backbeat / ghost snare positions, so the authored library is pinned exactly.
-  const anchors: Record<string, { kick: number[]; backbeat: number[]; ghostSnare?: number[] }> = {
-    'fusion-44-pocket': { kick: [0, 6, 10], backbeat: [4, 12], ghostSnare: [7, 9, 15] },
-    'prog-44-drive': { kick: [0, 6, 12], backbeat: [4, 12] },
-    'prog-44-half-time': { kick: [0, 6, 10], backbeat: [8], ghostSnare: [3, 11, 15] },
-    'prog-34-waltz': { kick: [0, 8, 10], backbeat: [4], ghostSnare: [7, 11] },
-    'prog-24-drive': { kick: [0, 3, 6], backbeat: [4], ghostSnare: [7] },
-    'prog-54-drive-32': { kick: [0, 8, 12], backbeat: [4, 16], ghostSnare: [11] },
-    'fusion-54-sync-32': { kick: [0, 6, 12, 18], backbeat: [4, 16], ghostSnare: [11] },
-    'fusion-54-turn-23': { kick: [0, 8, 14], backbeat: [4, 16], ghostSnare: [7, 11, 19] },
-    'prog-64-gallop': { kick: [0, 8, 12, 20], backbeat: [4, 16], ghostSnare: [7, 11, 19, 23] },
-    'prog-74-drive': { kick: [0, 8, 16, 22], backbeat: [4, 20], ghostSnare: [15, 27] },
-    'prog-94-cinematic': { kick: [0, 8, 12, 20, 24, 32], backbeat: [4, 16, 28], ghostSnare: [11, 23, 35] },
-    'prog-58-rush-23': { kick: [0, 4, 7], backbeat: [2, 6], ghostSnare: [9] },
-    'fusion-58-lift-32': { kick: [0, 6, 8], backbeat: [4], ghostSnare: [3, 9] },
-    'prog-68-drive': { kick: [0, 4, 6, 10], backbeat: [6], ghostSnare: [3, 9, 11] },
-    'prog-78-drive': { kick: [0, 6, 8], backbeat: [4, 12] },
-    'fusion-78-linear': { kick: [0, 3, 8, 10], backbeat: [4, 12], ghostSnare: [7, 13] },
-    'prog-78-limp-322': { kick: [0, 6, 10], backbeat: [4, 12], ghostSnare: [3, 9, 13] },
-    'fusion-78-shift-232': { kick: [0, 4, 8, 10], backbeat: [6, 12], ghostSnare: [3, 13] },
-    'prog-98-drive': { kick: [0, 6, 12, 14], backbeat: [4, 10, 16], ghostSnare: [11, 17] },
-    'fusion-98-2223': { kick: [0, 4, 8, 12, 16], backbeat: [2, 6, 10, 14], ghostSnare: [17] },
-    'prog-118-drive': { kick: [0, 6, 12, 18], backbeat: [4, 10, 16, 20] },
-    'fusion-118-shift': { kick: [0, 8, 12, 18], backbeat: [4, 14, 20], ghostSnare: [7, 13, 21] },
-    'prog-128-slow-burn': { kick: [0, 10, 12, 22], backbeat: [6, 18], ghostSnare: [7, 15, 23] },
-    'prog-138-drive': { kick: [0, 6, 12, 18, 24], backbeat: [4, 10, 16, 22], ghostSnare: [21, 25] },
-    'fusion-138-shift': { kick: [0, 8, 12, 18, 22], backbeat: [4, 14, 24], ghostSnare: [7, 17, 25] },
-    'prog-158-cascade': { kick: [0, 12, 18, 26], backbeat: [6, 24], ghostSnare: [11, 17, 29] },
-    'prog-516-burst': { kick: [0, 2, 4], backbeat: [3], ghostSnare: [1] },
-    'prog-716-riff': { kick: [0, 2, 4], backbeat: [6], ghostSnare: [3] },
-    'prog-916-odd': { kick: [0, 3, 6], backbeat: [2, 5, 8], ghostSnare: [4, 7] },
-    'prog-1116-riff': { kick: [0, 3, 6, 8, 9], backbeat: [2, 5, 10], ghostSnare: [4, 7] },
-    'prog-1316-riff': { kick: [0, 3, 6, 9, 12], backbeat: [2, 5, 8, 11], ghostSnare: [10] },
-    'prog-1516-drive': { kick: [0, 4, 8, 12, 14], backbeat: [2, 10, 14], ghostSnare: [6] },
-    'prog-1716-riff': { kick: [0, 4, 8, 12, 16], backbeat: [2, 6, 10, 14], ghostSnare: [15] },
-    'poly-34-pocket': { kick: [0, 4, 8], backbeat: [3, 6, 9] },
-  };
-
-  it('validates every built-in groove against its meter and ships at least one groove per meter', () => {
-    expect(BUILTIN_GROOVES).toHaveLength(34);
+describe('groove library: multi-bar fusion & prog phrases', () => {
+  it('validates every built-in groove against its meter and ships 27 grooves', () => {
+    expect(BUILTIN_GROOVES).toHaveLength(27);
+    expect(new Set(BUILTIN_GROOVES.map((groove) => groove.id)).size).toBe(BUILTIN_GROOVES.length);
     for (const groove of BUILTIN_GROOVES) {
       const meter = getBuiltinMeter(groove.meterId)!;
       expect(meter, groove.id).toBeDefined();
       expect(validateGroove(groove, meter), groove.id).toEqual([]);
-      expect(groove.hitsByStep).toHaveLength(meter.stepsPerCycle);
-      expect(groove.bpm).toBeGreaterThanOrEqual(groove.bpmRange[0]);
-      expect(groove.bpm).toBeLessThanOrEqual(groove.bpmRange[1]);
-      expect(groove.counting.length, groove.id).toBeGreaterThan(20);
-      expect(groove.description.length, groove.id).toBeGreaterThan(40);
       expect(groove.builtin, groove.id).toBe(true);
-    }
-    for (const meter of BUILTIN_METERS) {
-      expect(getBuiltinGroovesForMeter(meter.id).length, meter.id).toBeGreaterThan(0);
-    }
-    expect(Object.keys(anchors).sort()).toEqual(BUILTIN_GROOVES.map((groove) => groove.id).sort());
-    expect(new Set(BUILTIN_GROOVES.map((groove) => groove.id)).size).toBe(BUILTIN_GROOVES.length);
-  });
-
-  it('pins the kick, backbeat-snare and ghost-snare anchors of every built-in groove', () => {
-    for (const [id, expected] of Object.entries(anchors)) {
-      const groove = getBuiltinGroove(id)!;
-      expect(stepsWithLane(groove, 'kick'), `${id} kick`).toEqual(expected.kick);
-      const backbeats = stepsWithLane(groove, 'snare').filter((step) => accentAt(groove, step, 'snare') === 'backbeat');
-      expect(backbeats, `${id} backbeats`).toEqual(expected.backbeat);
-      const ghosts = stepsWithLane(groove, 'snare').filter((step) => accentAt(groove, step, 'snare') === 'ghost');
-      expect(ghosts, `${id} ghost snares`).toEqual(expected.ghostSnare ?? []);
-      // Step 1 of every groove is an apex/downbeat kick anchor (the 3:4 etude marks the coincidence as apex).
-      expect(accentAt(groove, 0, 'kick'), `${id} downbeat`).toBe(id === 'poly-34-pocket' ? 'apex' : 'downbeat');
+      expect(groove.bars, groove.id).toBeGreaterThanOrEqual(1);
+      expect(groove.bars, groove.id).toBeLessThanOrEqual(MAX_PHRASE_BARS);
+      expect(grooveLength(groove), groove.id).toBe(meter.stepsPerCycle * groove.bars);
+      expect(groove.description.length, groove.id).toBeGreaterThan(40);
+      expect(groove.counting.length, groove.id).toBeGreaterThan(30);
+      // Every phrase has kick and snare anchors and uses more than one lane.
+      expect(groove.lanes, groove.id).toContain('kick');
+      expect(groove.lanes, groove.id).toContain('snare');
+      expect(groove.lanes.length, groove.id).toBeGreaterThanOrEqual(3);
     }
   });
 
-  it('opens every groove with a short choked crash accent and never chokes an open hat early', () => {
+  it('keeps drums natural: one hit per lane per step, voices in their lanes, no crash in built-ins', () => {
     for (const groove of BUILTIN_GROOVES) {
-      const opening = hitsAt(groove, 0, 'cymbal');
-      expect(opening, groove.id).toHaveLength(1);
-      expect(opening[0].accent, groove.id).toBe('apex');
-      // A simple, short accent: the dedicated choke voice, never a ringing crash cymbal.
-      expect(opening[0].variant, groove.id).toBe('crashChoke');
-      for (let step = 0; step < groove.hitsByStep.length; step += 1) {
-        const hat = hitsAt(groove, step, 'hat')[0];
-        if (!hat || hat.variant !== 'hatOpen') continue;
-        // Any hat on the very next 16th would choke the open hat early.
-        expect(hitsAt(groove, (step + 1) % groove.hitsByStep.length, 'hat'), `${groove.id} open hat at ${step}`).toEqual([]);
+      const seenVoices = new Set<string>();
+      for (const step of groove.hitsByStep) {
+        const lanes = step.map((hit) => hit.lane);
+        expect(new Set(lanes).size).toBe(lanes.length);
+        for (const hit of step) {
+          expect(LANE_IDS).toContain(hit.lane);
+          expect(VOICES).toContain(hit.voice);
+          expect(VOICE_INFO[hit.voice].lane, `${groove.id}: ${hit.voice}`).toBe(hit.lane);
+          expect(hit.velocity).toBeGreaterThanOrEqual(0.05);
+          expect(hit.velocity).toBeLessThanOrEqual(1);
+          seenVoices.add(hit.voice);
+          expect(hit.voice, `${groove.id} should not rely on a ringing crash`).not.toBe('crash');
+        }
       }
+      for (const lane of groove.lanes) expect(LANE_IDS).toContain(lane);
+      // Natural dynamics: each phrase has at least one soft ghost-level hit and one firm accent-level hit.
+      const velocities = groove.hitsByStep.flat().map((hit) => hit.velocity);
+      expect(Math.min(...velocities), `${groove.id} ghost note`).toBeLessThanOrEqual(0.4);
+      expect(Math.max(...velocities), `${groove.id} accent`).toBeGreaterThanOrEqual(0.95);
+      expect(seenVoices.size, groove.id).toBeGreaterThanOrEqual(2);
     }
   });
 
-  it('flagship grooves: 4/4 fusion pocket, prog 3+3+2 hemiola and half-time feel', () => {
-    const fusion = getBuiltinGroove('fusion-44-pocket')!;
-    expect(fusion.lanes).toEqual(['kick', 'snare', 'hat', 'cymbal']);
-    expect(stepsWithLane(fusion, 'hat').filter((step) => accentAt(fusion, step, 'hat') === 'ghost')).toEqual([1, 3, 5, 7, 9, 11, 13, 15]);
-    expect(stepsWithLane(fusion, 'hat').filter((step) => accentAt(fusion, step, 'hat') !== 'ghost')).toEqual([0, 2, 4, 6, 8, 10, 12, 14]);
-    expect(hitsAt(fusion, 8, 'cymbal')[0].variant).toBe('rideBell');
-    expect(fusion.swingTicks).toBe(0);
+  it('makes every multi-bar phrase a real variation, not a copied bar', () => {
+    for (const groove of BUILTIN_GROOVES.filter((item) => item.bars > 1)) {
+      const barLen = getBuiltinMeter(groove.meterId)!.stepsPerCycle;
+      const bars = Array.from({ length: groove.bars }, (_, bar) =>
+        JSON.stringify(groove.hitsByStep.slice(bar * barLen, (bar + 1) * barLen)),
+      );
+      expect(new Set(bars).size, `${groove.id} repeats identical bars`).toBeGreaterThan(1);
+      // The final bar carries a fill: it always has at least one tom or extra snare hit near its end.
+      const finalBar = groove.hitsByStep.slice((groove.bars - 1) * barLen);
+      expect(finalBar.flat().some((hit) => VOICE_INFO[hit.voice].lane === 'toms'), `${groove.id} final-bar fill`).toBe(true);
+    }
+    // 4/4 and 7/8 families are two-bar phrases; 9/4 and 15/8 are long single bars.
+    expect(getBuiltinGroove('fusion-44-pocket')!.bars).toBe(2);
+    expect(getBuiltinGroove('prog-44-drive')!.bars).toBe(2);
+    expect(getBuiltinGroove('prog-44-half-time')!.bars).toBe(2);
+    expect(getBuiltinGroove('prog-78-drive')!.bars).toBe(2);
+    expect(getBuiltinGroove('prog-94-cinematic')!.bars).toBe(1);
+    expect(getBuiltinGroove('prog-158-cascade')!.bars).toBe(1);
+  });
 
-    const prog = getBuiltinGroove('prog-44-drive')!;
-    // 3+3+2 hemiola across the 8ths: kick on eighth positions 0, 3 and 6 → cells 0, 6, 12.
-    expect(stepsWithLane(prog, 'kick')).toEqual([0, 6, 12]);
-    expect(stepsWithLane(prog, 'toms')).toEqual([14, 15]);
-    expect(hitsAt(prog, 14, 'toms')[0].variant).toBe('lowTom');
-    expect(hitsAt(prog, 15, 'toms')[0].variant).toBe('highTom');
-    expect(prog.lanes).toContain('toms');
+  it('pins the flagship 4/4 phrases: fusion pocket, prog 3+3+2 drive and half-time', () => {
+    const fusion = getBuiltinGroove('fusion-44-pocket')!;
+    expect(stepsWithLane(fusion, 'kick')).toEqual([0, 6, 10, 16, 22, 26]);
+    expect(backbeats(fusion)).toEqual([4, 12, 20, 28]);
+    expect(hitsAt(fusion, 4, 'snare')[0].velocity).toBe(0.9);
+    expect(hitsAt(fusion, 12, 'snare')[0].velocity).toBe(0.95);
+    expect(hitsAt(fusion, 7, 'snare')[0].velocity).toBe(VELOCITY.ghost);
+    expect(stepsWithVoice(fusion, 'highTom')).toEqual([30]);
+    expect(stepsWithVoice(fusion, 'lowTom')).toEqual([31]);
+    expect(stepsWithLane(fusion, 'cymbal')).toEqual([8, 24]);
+    expect(fusion.hitsByStep[29].some((hit) => hit.lane === 'snare' && hit.velocity === VELOCITY.soft)).toBe(true);
+    // No crash or lingering accent and no hat at the fill steps.
+    expect(hitsAt(fusion, 30, 'hat')).toEqual([]);
+
+    const drive = getBuiltinGroove('prog-44-drive')!;
+    // 3+3+2 across 8ths in each bar: kicks on 0, 6, 12 and 16, 22, 28.
+    expect(stepsWithLane(drive, 'kick')).toEqual([0, 6, 12, 16, 22, 28]);
+    expect(stepsWithVoice(drive, 'highTom')).toEqual([30]);
+    expect(stepsWithVoice(drive, 'lowTom')).toEqual([31]);
+    expect(drive.hitsByStep[12].map((hit) => hit.lane)).toEqual(expect.arrayContaining(['kick', 'snare']));
 
     const half = getBuiltinGroove('prog-44-half-time')!;
-    expect(stepsWithLane(half, 'snare').filter((step) => accentAt(half, step, 'snare') === 'backbeat')).toEqual([8]);
-    expect(stepsWithLane(half, 'toms')).toEqual([14]);
+    expect(backbeats(half)).toEqual([8, 24]);
+    expect(stepsWithVoice(half, 'highTom')).toEqual([30]);
+    expect(stepsWithVoice(half, 'lowTom')).toEqual([31]);
   });
 
-  it('odd-meter grooves keep their kick and backbeat anchors aligned to each authored grouping', () => {
+  it('pins odd-meter anchors to their authored groupings', () => {
     const groupStarts = (meterId: string) => {
       const meter = getBuiltinMeter(meterId)!;
       const starts: number[] = [];
@@ -504,278 +425,103 @@ describe('groove library accuracy (fusion & prog)', () => {
       }
       return starts;
     };
-    // 5/4 3+2: groups start on pulses 1 and 4 (cells 0 and 12).
+    // 5/4 3+2 and 2+3
     expect(groupStarts('meter-54')).toEqual([0, 12]);
-    const fiveDrive = getBuiltinGroove('prog-54-drive-32')!;
-    expect(stepsWithLane(fiveDrive, 'kick')).toEqual(expect.arrayContaining([0, 12]));
-    expect(hitsAt(fiveDrive, 14, 'hat')[0].variant).toBe('hatOpen');
-    expect(hitsAt(fiveDrive, 16, 'hat')[0].variant).toBe('hatClosed'); // chokes the open hat on pulse 5
-    // 5/4 2+3: groups start on pulses 1 and 3 (cells 0 and 8).
     expect(groupStarts('meter-54-23')).toEqual([0, 8]);
+    const five = getBuiltinGroove('prog-54-drive-32')!;
+    expect(stepsWithLane(five, 'kick').slice(0, 3)).toEqual([0, 8, 12]);
+    expect(backbeats(five).slice(0, 2)).toEqual([4, 16]);
+    expect(hitsAt(five, 14, 'hat')[0].voice).toBe('hatOpen');
+    expect(hitsAt(five, 16, 'hat')[0].voice).toBe('hatClosed');
     const fiveTurn = getBuiltinGroove('fusion-54-turn-23')!;
-    expect(stepsWithLane(fiveTurn, 'kick')).toEqual(expect.arrayContaining([0, 8]));
-    // 7/8 variants: every group start is articulated by a kick or snare.
-    for (const [meterId, expected] of [
-      ['meter-78', [0, 4, 8]],
-      ['meter-78-322', [0, 6, 10]],
-      ['meter-78-232', [0, 4, 10]],
-    ] as const) {
-      expect(groupStarts(meterId), meterId).toEqual([...expected]);
-      for (const groove of getBuiltinGroovesForMeter(meterId)) {
-        const anchored = stepsWithLane(groove, 'kick').concat(stepsWithLane(groove, 'snare'));
-        for (const start of expected) expect(anchored, `${groove.id} group start ${start}`).toContain(start);
-      }
-    }
-    // 7/8 drive: hats cover all seven eighth pulses; the open hat on pulse 6 is choked by the closed hat on pulse 7.
-    const sevenDrive = getBuiltinGroove('prog-78-drive')!;
-    expect(stepsWithLane(sevenDrive, 'hat').filter((step) => accentAt(sevenDrive, step, 'hat') !== 'ghost')).toEqual([0, 2, 4, 6, 8, 10, 12]);
-    expect(hitsAt(sevenDrive, 10, 'hat')[0].variant).toBe('hatOpen');
-    expect(hitsAt(sevenDrive, 12, 'hat')[0].variant).toBe('hatClosed');
-    // 9/8 3+3+3: each group runs kick–snare with kick on group starts (pulses 1, 4, 7).
-    expect(groupStarts('meter-98')).toEqual([0, 6, 12]);
-    const nineDrive = getBuiltinGroove('prog-98-drive')!;
-    expect(stepsWithLane(nineDrive, 'kick')).toEqual([0, 6, 12, 14]);
-    expect(stepsWithLane(nineDrive, 'snare')).toEqual([4, 10, 11, 16, 17]);
-    // 11/8 3+3+3+2: kick on every group start (pulses 1, 4, 7, 10); snare closes every group (3, 6, 9, 11).
-    expect(groupStarts('meter-118')).toEqual([0, 6, 12, 18]);
+    expect(stepsWithLane(fiveTurn, 'kick').slice(0, 3)).toEqual([0, 8, 14]);
+    // 7/8 2+2+3 and 3+2+2
+    expect(groupStarts('meter-78')).toEqual([0, 4, 8]);
+    expect(groupStarts('meter-78-322')).toEqual([0, 6, 10]);
+    const seven = getBuiltinGroove('prog-78-drive')!;
+    expect(stepsWithLane(seven, 'kick').slice(0, 3)).toEqual([0, 6, 8]);
+    expect(stepsWithLane(seven, 'snare')).toContain(4);
+    expect(stepsWithLane(seven, 'snare')).toContain(12);
+    expect(hitsAt(seven, 10, 'hat')[0].voice).toBe('hatOpen');
+    expect(hitsAt(seven, 12, 'hat')[0].voice).toBe('hatClosed');
+    const limp = getBuiltinGroove('prog-78-limp-322')!;
+    expect(stepsWithLane(limp, 'kick').slice(0, 3)).toEqual([0, 6, 10]);
+    // 9/8, 11/8, 12/8, 13/8, 15/8 two-bar lengths and group anchors
+    const nine = getBuiltinGroove('prog-98-drive')!;
+    expect(nine.bars).toBe(2);
+    expect(stepsWithLane(nine, 'kick').slice(0, 4)).toEqual([0, 6, 12, 14]);
+    expect(backbeats(nine).slice(0, 3)).toEqual([4, 10, 16]);
     const eleven = getBuiltinGroove('prog-118-drive')!;
-    expect(stepsWithLane(eleven, 'kick')).toEqual([0, 6, 12, 18]);
-    expect(stepsWithLane(eleven, 'snare').filter((step) => accentAt(eleven, step, 'snare') === 'backbeat')).toEqual([4, 10, 16, 20]);
-    // 13/8 3+3+3+4 and 15/8 as five dotted-quarter beats.
-    expect(groupStarts('meter-138')).toEqual([0, 6, 12, 18]);
-    expect(groupStarts('meter-158')).toEqual([0, 6, 12, 18, 24]);
-    const cascade = getBuiltinGroove('prog-158-cascade')!;
-    expect(stepsWithLane(cascade, 'hat').filter((step) => accentAt(cascade, step, 'hat') !== 'ghost')).toHaveLength(15);
+    expect(eleven.bars).toBe(2);
+    expect(stepsWithLane(eleven, 'kick').slice(0, 4)).toEqual([0, 6, 12, 18]);
+    expect(backbeats(eleven).slice(0, 4)).toEqual([4, 10, 16, 20]);
+    const twelve = getBuiltinGroove('prog-128-slow-burn')!;
+    expect(twelve.bars).toBe(2);
+    expect(stepsWithLane(twelve, 'kick').slice(0, 4)).toEqual([0, 10, 12, 22]);
+    expect(backbeats(twelve).slice(0, 2)).toEqual([6, 18]);
+    const thirteen = getBuiltinGroove('prog-138-drive')!;
+    expect(thirteen.bars).toBe(2);
+    expect(stepsWithLane(thirteen, 'kick').slice(0, 5)).toEqual([0, 6, 12, 18, 24]);
+    expect(backbeats(thirteen).slice(0, 4)).toEqual([4, 10, 16, 22]);
+    const fifteen = getBuiltinGroove('prog-158-cascade')!;
+    expect(fifteen.bars).toBe(1);
+    expect(stepsWithLane(fifteen, 'kick')).toEqual([0, 12, 18, 24]);
+    expect(backbeats(fifteen).slice(0, 2)).toEqual([6, 22]);
+    expect(stepsWithVoice(fifteen, 'highTom')).toEqual([26, 27]);
+    expect(stepsWithVoice(fifteen, 'lowTom')).toEqual([28, 29]);
   });
 
-  it('16th-note pulse grooves keep clean 24-PPQN grids and stay inside the 48-step limit', () => {
-    const cases: Array<[string, number]> = [
-      ['meter-516', 5], ['meter-716', 7], ['meter-916', 9],
-      ['meter-1116', 11], ['meter-1316', 13], ['meter-1516', 15], ['meter-1716', 17],
+  it('pins 16th-note riff meters with two-bar lengths and tom turnarounds', () => {
+    const cases: Array<[string, string, number, number[]]> = [
+      ['meter-516', 'prog-516-burst', 5, [9]],
+      ['meter-716', 'prog-716-riff', 7, [12]],
+      ['meter-916', 'prog-916-odd', 9, [16, 17]],
+      ['meter-1116', 'prog-1116-riff', 11, [19, 20, 21]],
+      ['meter-1316', 'prog-1316-riff', 13, [23, 24, 25]],
+      ['meter-1516', 'prog-1516-drive', 15, [27, 28, 29]],
+      ['meter-1716', 'prog-1716-riff', 17, [31, 32, 33]],
     ];
-    for (const [id, expectedSteps] of cases) {
-      const meter = getBuiltinMeter(id)!;
-      expect(meter.beatUnit, id).toBe(16);
-      expect(meter.subdivision, id).toBe(1);
-      expect(stepTicks(meter), id).toBe(6);
-      expect(meter.stepsPerCycle, id).toBe(expectedSteps);
-      expect(meter.stepsPerCycle, id).toBeLessThanOrEqual(48);
-      for (const groove of getBuiltinGroovesForMeter(id)) expect(validateGroove(groove, meter), groove.id).toEqual([]);
+    for (const [meterId, grooveId, barLen, tomSteps] of cases) {
+      const meter = getBuiltinMeter(meterId)!;
+      const groove = getBuiltinGroove(grooveId)!;
+      expect(meter.beatUnit, meterId).toBe(16);
+      expect(meter.stepsPerCycle, meterId).toBe(barLen);
+      expect(groove.bars, grooveId).toBe(2);
+      expect(grooveLength(groove), grooveId).toBe(barLen * 2);
+      expect(stepsWithLane(groove, 'toms'), grooveId).toEqual(tomSteps);
+      expect(validateGroove(groove, meter)).toEqual([]);
     }
     const seventeen = getBuiltinGroove('prog-1716-riff')!;
-    expect(stepsWithLane(seventeen, 'kick')).toEqual([0, 4, 8, 12, 16]);
-    expect(seventeen.hitsByStep).toHaveLength(17);
+    expect(stepsWithLane(seventeen, 'kick').slice(0, 5)).toEqual([0, 4, 8, 12, 16]);
   });
 
-  it('3:4 groove puts the 3-layer on kick and the 4-layer on snare with apex at step 0', () => {
+  it('pins the built-in 3:4 groove as a two-bar phrase with apex ride bell and tom turnaround', () => {
     const meter = getBuiltinMeter('meter-poly-34')!;
     const groove = getBuiltinGroove('poly-34-pocket')!;
-    expect(stepsWithLane(groove, 'kick')).toEqual([0, 4, 8]);
-    expect(stepsWithLane(groove, 'snare')).toEqual([3, 6, 9]);
-    expect(stepsWithLane(groove, 'cymbal')).toEqual([0]);
-    expect(hitsAt(groove, 0, 'cymbal')[0].variant).toBe('crashChoke');
-    expect(accentAt(groove, 0, 'kick')).toBe('apex');
-    expect(accentAt(groove, 0, 'cymbal')).toBe('apex');
-    expect(stepsWithLane(groove, 'snare').every((step) => accentAt(groove, step, 'snare') === 'backbeat')).toBe(true);
     expect(meter.polyrhythm?.aPulseSteps).toEqual([0, 4, 8]);
     expect(meter.polyrhythm?.bPulseSteps).toEqual([0, 3, 6, 9]);
-    // The 3-pulse layer (quarter notes) and 4-pulse layer (dotted 8ths) are visibly different.
-    expect(meter.accentsByStep[3]).toBe('backbeat');
-    expect(meter.accentsByStep[4]).toBe('group');
+    expect(groove.bars).toBe(2);
+    expect(stepsWithLane(groove, 'kick')).toEqual([0, 4, 8, 12, 16, 20]);
+    expect(stepsWithLane(groove, 'snare')).toEqual([3, 6, 9, 15, 18, 21]);
+    expect(stepsWithLane(groove, 'cymbal')).toEqual([0, 12]);
+    expect(hitsAt(groove, 0, 'cymbal')[0].voice).toBe('rideBell');
+    expect(stepsWithVoice(groove, 'highTom')).toEqual([22]);
+    expect(stepsWithVoice(groove, 'lowTom')).toEqual([23]);
+    expect(validateGroove(groove, meter)).toEqual([]);
   });
 
-  it('all built-in grooves are immutable authoring copies', () => {
-    for (const groove of allBuiltins()) {
+  it('treats all built-in grooves as immutable authoring copies', () => {
+    for (const groove of BUILTIN_GROOVES) {
       const copy = cloneGroove(groove);
       copy.hitsByStep[0] = [];
       expect(groove.hitsByStep[0]).not.toEqual([]);
       expect(validateGroove(groove, getBuiltinMeter(groove.meterId)!)).toEqual([]);
     }
   });
-
-  it('keeps one hit per lane per step and never puts a sample variant in the wrong lane', () => {
-    for (const groove of allBuiltins()) {
-      for (const step of groove.hitsByStep) {
-        const lanes = step.map((hit) => hit.lane);
-        expect(new Set(lanes).size).toBe(lanes.length);
-        for (const hit of step) {
-          expect(SAMPLE_VARIANTS[hit.variant], `${groove.id}: ${hit.variant}`).toBeDefined();
-          expect(SAMPLE_VARIANTS[hit.variant].lane, `${groove.id}: ${hit.variant}`).toBe(hit.lane);
-          expect(ACCENTS).toContain(hit.accent);
-        }
-      }
-      for (const lane of groove.lanes) expect(LANE_IDS).toContain(lane);
-    }
-  });
-});
-
-describe('accent grammar', () => {
-  it('defines all six accents plus the neutral articulation used by Flat mode', () => {
-    expect(ACCENTS).toEqual(['downbeat', 'backbeat', 'group', 'apex', 'offbeat', 'ghost']);
-    expect(ACCENT_LABELS).toEqual({
-      downbeat: 'Downbeat',
-      backbeat: 'Backbeat',
-      group: 'Group',
-      apex: 'Apex',
-      offbeat: 'Offbeat',
-      ghost: 'Ghost',
-    });
-    for (const accent of ACCENTS) {
-      expect(ARTICULATIONS[accent]).toBeDefined();
-      expect(ACCENT_LABELS[accent]).toBeTruthy();
-    }
-    expect(ARTICULATIONS.neutral).toBeDefined();
-    // The grid uses plain single-letter codes so accents read as notation, not decoration.
-    expect(ACCENTS.map((accent) => ARTICULATIONS[accent].glyph)).toEqual(['D', 'B', 'G', 'A', 'O', 'g']);
-    expect(ARTICULATIONS.downbeat.label).toBe('Downbeat');
-    expect(ARTICULATIONS.offbeat.label).toBe('Offbeat');
-  });
-
-  it('changes gain, velocity layer, pitch, filter and decay for every accent pair (never gain alone)', () => {
-    const all = [...ACCENTS, 'neutral'] as const;
-    for (const left of all) {
-      for (const right of all) {
-        if (left === right) continue;
-        const a = ARTICULATIONS[left];
-        const b = ARTICULATIONS[right];
-        const nonGainChanges = [
-          a.voice !== b.voice,
-          a.velocity !== b.velocity,
-          a.playbackRate !== b.playbackRate,
-          a.decayScale !== b.decayScale,
-          a.pitchEnv.start !== b.pitchEnv.start || a.pitchEnv.end !== b.pitchEnv.end || a.pitchEnv.time !== b.pitchEnv.time,
-          a.filter.type !== b.filter.type ||
-            a.filter.startHz !== b.filter.startHz ||
-            a.filter.endHz !== b.filter.endHz ||
-            a.filter.q !== b.filter.q ||
-            a.filter.time !== b.filter.time,
-          a.attack !== b.attack,
-        ];
-        // Each accent pair differs in multiple synthesis dimensions, not just loudness.
-        expect(nonGainChanges.filter(Boolean).length, `${left} vs ${right}`).toBeGreaterThanOrEqual(2);
-      }
-    }
-  });
-
-  it('uses gain, pitch envelope, filter sweep and decay envelope values that are all finite and realistic', () => {
-    for (const spec of Object.values(ARTICULATIONS)) {
-      expect(spec.gain).toBeGreaterThan(0);
-      expect(spec.gain).toBeLessThanOrEqual(1);
-      expect(spec.velocity).toBeGreaterThanOrEqual(1);
-      expect(spec.velocity).toBeLessThanOrEqual(127);
-      expect(spec.playbackRate).toBeGreaterThan(0.5);
-      expect(spec.playbackRate).toBeLessThan(2);
-      expect(spec.pitchEnv.start).toBeGreaterThan(0.5);
-      expect(spec.pitchEnv.end).toBeGreaterThan(0.5);
-      expect(spec.filter.startHz).toBeGreaterThan(0);
-      expect(spec.filter.endHz).toBeGreaterThan(0);
-      expect(spec.decayScale).toBeGreaterThan(0);
-      expect(spec.decayScale).toBeLessThanOrEqual(1);
-    }
-    // The named accents have distinct gain values.
-    const gains = ACCENTS.map((accent) => ARTICULATIONS[accent].gain);
-    expect(new Set(gains).size).toBe(ACCENTS.length);
-  });
-});
-
-describe('step resolution: full / flat / apex and density', () => {
-  const m44 = () => getBuiltinMeter('meter-44')!;
-  const fusion = () => getBuiltinGroove('fusion-44-pocket')!;
-
-  it('gates only ghost/fill hits deterministically as density moves from 0 to 100', () => {
-    const meter = m44();
-    const groove = fusion();
-    for (let step = 0; step < meter.stepsPerCycle; step += 1) {
-      for (const hit of groove.hitsByStep[step]) {
-        const resolvedAt = (density: number) =>
-          resolveHitsForStep(meter, groove, step, 'authentic', density).find((candidate) => candidate.lane === hit.lane)!;
-        if (hit.accent !== 'ghost') {
-          for (const density of [0, 25, 50, 75, 100]) {
-            expect(resolvedAt(density).included, `structural hit at ${step} density ${density}`).toBe(true);
-          }
-        } else {
-          expect(resolvedAt(0).included, `ghost at ${step} density 0`).toBe(false);
-          expect(resolvedAt(100).included, `ghost at ${step} density 100`).toBe(true);
-          const rank = deterministicFillRank(step, hit, meter.id);
-          expect(rank).toBeGreaterThanOrEqual(1);
-          expect(rank).toBeLessThanOrEqual(100);
-          if (rank > 50) expect(resolvedAt(49).included).toBe(false);
-          if (rank <= 50) expect(resolvedAt(50).included).toBe(true);
-        }
-      }
-    }
-    // The same call is deterministic (no RNG) and equal by value.
-    expect(resolveHitsForStep(meter, groove, 5, 'authentic', 60)).toEqual(resolveHitsForStep(meter, groove, 5, 'authentic', 60));
-  });
-
-  it('never gates structural hits even at density 0', () => {
-    const groove = getBuiltinGroove('poly-34-pocket')!;
-    const meter = getBuiltinMeter('meter-poly-34')!;
-    for (const density of [0, 1, 20, 50, 100]) {
-      const includedCount = stepsWithLane(groove, 'kick').filter((step) =>
-        resolveHitsForStep(meter, groove, step, 'authentic', density).some((hit) => hit.lane === 'kick' && hit.included),
-      ).length;
-      expect(includedCount).toBe(3);
-    }
-  });
-
-  it('flattens every hit to neutral articulation but keeps groove and fill gating intact', () => {
-    const meter = m44();
-    const groove = fusion();
-    const resolved = resolveHitsForStep(meter, groove, 0, 'flat', 60);
-    expect(resolved.every((hit) => hit.articulation === 'neutral')).toBe(true);
-    expect(resolved.every((hit) => hit.included)).toBe(true);
-    for (let step = 0; step < meter.stepsPerCycle; step += 1) {
-      const authentic = resolveHitsForStep(meter, groove, step, 'authentic', 60);
-      const flat = resolveHitsForStep(meter, groove, step, 'flat', 60);
-      expect(flat.map((hit) => `${hit.lane}:${hit.included}`)).toEqual(authentic.map((hit) => `${hit.lane}:${hit.included}`));
-      expect(flat.every((hit) => hit.articulation === 'neutral')).toBe(true);
-    }
-  });
-
-  it('apex mode keeps full accents only on apex-tier hits and softens everything else', () => {
-    const meter = m44();
-    const groove = fusion();
-    const atZero = resolveHitsForStep(meter, groove, 0, 'apex', 60).find((hit) => hit.lane === 'kick')!;
-    expect(atZero.isApexTier).toBe(true);
-    expect(atZero.articulation).toBe('downbeat');
-    const crash = resolveHitsForStep(meter, groove, 0, 'apex', 60).find((hit) => hit.lane === 'cymbal')!;
-    expect(crash.articulation).toBe('apex');
-    const snare = resolveHitsForStep(meter, groove, 4, 'apex', 60).find((hit) => hit.lane === 'snare')!;
-    expect(snare.isApexTier).toBe(false);
-    expect(snare.articulation).toBe('ghost');
-    expect(snare.included).toBe(true);
-    const kick = resolveHitsForStep(meter, groove, 10, 'apex', 60).find((hit) => hit.lane === 'kick')!;
-    expect(kick.articulation).toBe('ghost');
-    expect(kick.included).toBe(true);
-    // Ghost-note hits keep ghost articulation in apex mode; density controls whether they sound at all.
-    const ghostSnare = resolveHitsForStep(meter, groove, 7, 'apex', 100).find((hit) => hit.lane === 'snare')!;
-    expect(ghostSnare.articulation).toBe('ghost');
-    expect(ghostSnare.included).toBe(true);
-    expect(ghostSnare.isFill).toBe(true);
-
-    const polyMeter = getBuiltinMeter('meter-poly-34')!;
-    const polyGroove = getBuiltinGroove('poly-34-pocket')!;
-    const apexKick = resolveHitsForStep(polyMeter, polyGroove, 0, 'apex', 55).find((hit) => hit.lane === 'kick')!;
-    expect(apexKick.articulation).toBe('apex');
-    const groupKick = resolveHitsForStep(polyMeter, polyGroove, 4, 'apex', 55).find((hit) => hit.lane === 'kick')!;
-    expect(groupKick.articulation).toBe('ghost');
-  });
-
-  it('cycles cells through empty and all six accents in order', () => {
-    let current: string | null = null;
-    const seen: Array<string | null> = [];
-    for (let i = 0; i < 7; i += 1) {
-      seen.push(current);
-      current = nextCellAccent(current as never) as string | null;
-    }
-    expect(seen).toEqual([null, 'downbeat', 'backbeat', 'group', 'apex', 'offbeat', 'ghost']);
-    expect(current).toBeNull();
-  });
 });
 
 describe('meter & group editor', () => {
-  it('builds a valid custom meter from grid-step groups and validates the tick resolution', () => {
+  it('builds a valid custom meter and one-bar starter groove', () => {
     const result = parseMeterDraft({ name: '9/8 custom', beatUnit: 8, subdivision: 2, groupsText: '6+6+6' });
     expect(result.errors).toEqual([]);
     const meter = result.meter!;
@@ -788,12 +534,15 @@ describe('meter & group editor', () => {
     expect(stepTicks(meter)).toBe(6);
     expect(validateMeter(meter)).toEqual([]);
     const groove = createBasicGroove(meter);
+    expect(groove.bars).toBe(1);
+    expect(grooveLength(groove)).toBe(18);
     expect(validateGroove(groove, meter)).toEqual([]);
     expect(stepsWithLane(groove, 'kick')).toEqual([0, 6, 12]);
-    expect(stepsWithLane(groove, 'snare').filter((step) => accentAt(groove, step, 'snare') === 'backbeat')).toEqual([2, 8, 14]);
+    expect(stepsWithLane(groove, 'snare').filter((step) => hitsAt(groove, step, 'snare')[0].velocity >= 0.85)).toEqual([2, 8, 14]);
+    expect(stepsWithLane(groove, 'hat')).toContain(0);
   });
 
-  it('rejects malformed group sums, partial pulses and non-whole 24-PPQN ticks', () => {
+  it('rejects malformed group sums, partial pulses, non-whole ticks and overlong bars', () => {
     expect(parseMeterDraft({ name: '', beatUnit: 4, subdivision: 4, groupsText: '12+8' }).errors.length).toBeGreaterThan(0);
     const partial = parseMeterDraft({ name: 'Bad', beatUnit: 4, subdivision: 4, groupsText: '12+6' });
     expect(partial.meter).toBeUndefined();
@@ -804,11 +553,10 @@ describe('meter & group editor', () => {
     const tooLong = parseMeterDraft({ name: 'Too long', beatUnit: 4, subdivision: 4, groupsText: '28+28' });
     expect(tooLong.meter).toBeUndefined();
     expect(tooLong.errors.join(' ')).toContain('48');
-    const zero = parseMeterDraft({ name: 'Zero', beatUnit: 4, subdivision: 4, groupsText: '0+4' });
-    expect(zero.meter).toBeUndefined();
+    expect(parseMeterDraft({ name: 'Zero', beatUnit: 4, subdivision: 4, groupsText: '0+4' }).meter).toBeUndefined();
   });
 
-  it('accepts the documented 5/4 12+8 grouping and 4/4 4+4+4+4 grouping', () => {
+  it('accepts documented groupings and validates groove invariants', () => {
     const five = parseMeterDraft({ name: '5/4', beatUnit: 4, subdivision: 4, groupsText: '12+8' });
     expect(five.errors).toEqual([]);
     expect(five.meter!.groups).toEqual([12, 8]);
@@ -816,124 +564,297 @@ describe('meter & group editor', () => {
     const four = parseMeterDraft({ name: '4/4', beatUnit: 4, subdivision: 4, groupsText: '4+4+4+4' });
     expect(four.errors).toEqual([]);
     expect(four.meter!.stepsPerCycle).toBe(16);
-    expect(four.meter!.metricLabel).toBe('1+1+1+1');
+
+    const meter = getBuiltinMeter('meter-44')!;
+    const base = cloneGroove(getBuiltinGroove('fusion-44-pocket')!);
+    const wrongLength = cloneGroove(base);
+    wrongLength.hitsByStep.pop();
+    expect(validateGroove(wrongLength, meter).join(' ')).toContain('steps');
+    const badVoice = cloneGroove(base);
+    badVoice.hitsByStep[0][0] = { lane: 'kick', voice: 'crash' as VoiceId, velocity: 0.8 };
+    expect(validateGroove(badVoice, meter).join(' ')).toContain('belongs to lane');
+    const badVelocity = cloneGroove(base);
+    badVelocity.hitsByStep[0][0].velocity = 1.5;
+    expect(validateGroove(badVelocity, meter).join(' ')).toContain('velocity');
+    const duplicateLane = cloneGroove(base);
+    duplicateLane.hitsByStep[0].push({ lane: 'kick', voice: 'kick', velocity: 0.5 });
+    expect(validateGroove(duplicateLane, meter).join(' ')).toContain('more than one');
+    const missingLane = cloneGroove(base);
+    missingLane.lanes = ['kick', 'snare'];
+    expect(validateGroove(missingLane, meter).join(' ')).toContain('missing from groove.lanes');
+    const badBars = cloneGroove(base);
+    badBars.bars = 3;
+    expect(validateGroove(badBars, meter).length).toBeGreaterThan(0);
+    const extraLaneHit = cloneGroove(getBuiltinGroove('prog-44-drive')!);
+    extraLaneHit.hitsByStep[1].push({ lane: 'perc', voice: 'shaker', velocity: 0.3 });
+    expect(validateGroove(extraLaneHit, meter).join(' ')).toContain('missing from groove.lanes');
   });
 });
 
-describe('sample kit manifest and bundled assets', () => {
-  const publicDir = path.resolve(process.cwd(), 'public');
-
-  it('declares velocity layers and round-robin files for the acoustic kit plus the choked crash alias', () => {
-    const required = [
-      'kick', 'snareCenter', 'snareCross', 'hatClosed', 'hatOpen', 'hatPedal', 'crash', 'crashChoke', 'rideBell',
-      'highTom', 'lowTom', 'shaker', 'cowbell', 'claves',
-    ];
-    expect(Object.keys(SAMPLE_VARIANTS).sort()).toEqual([...required].sort());
-    for (const id of required) {
-      expect(SAMPLE_VARIANTS[id], id).toBeDefined();
-      expect(LANE_IDS, id).toContain(SAMPLE_VARIANTS[id].lane);
-      expect(SAMPLE_VARIANTS[id].family, id).toBe('Virtuosity Drums');
-      expect(SAMPLE_VARIANTS[id].layers.length, id).toBeGreaterThanOrEqual(1);
-      for (const layer of SAMPLE_VARIANTS[id].layers) {
-        expect(layer.length, id).toBeGreaterThanOrEqual(1);
-        for (const file of layer) {
-          expect(file.file.startsWith('samples/kit/'), `${id}: ${file.file}`).toBe(true);
-          expect(file.file.startsWith('/')).toBe(false);
-          expect(file.seconds).toBeGreaterThan(0.05);
-          expect(file.seconds).toBeLessThan(3);
-        }
-      }
+describe('synthesized drum voices', () => {
+  it('defines metadata and stereo placement for every synthesized voice', () => {
+    expect([...VOICES]).toHaveLength(13);
+    expect(Object.keys(VOICE_INFO).sort()).toEqual([...VOICES].sort());
+    for (const voice of VOICES) {
+      expect(VOICE_INFO[voice].label.length, voice).toBeGreaterThan(1);
+      expect(VOICE_INFO[voice].glyph.length, voice).toBeGreaterThanOrEqual(1);
+      expect(LANE_IDS, voice).toContain(VOICE_INFO[voice].lane);
+      expect(Number.isFinite(VOICE_PAN[voice]), voice).toBe(true);
+      expect(Math.abs(VOICE_PAN[voice]), voice).toBeLessThanOrEqual(0.4);
     }
-    const usedVariants = new Set(BUILTIN_GROOVES.flatMap((groove) => groove.hitsByStep.flatMap((hits) => hits.map((hit) => hit.variant))));
-    for (const variant of usedVariants) expect(SAMPLE_VARIANTS[variant], variant).toBeDefined();
-    expect(usedVariants.has('crashChoke')).toBe(true);
-    // Main voices have multiple velocity layers and round-robin takes.
-    expect(SAMPLE_VARIANTS.kick.layers.length).toBeGreaterThanOrEqual(3);
-    expect(SAMPLE_VARIANTS.kick.layers[0].length).toBeGreaterThanOrEqual(2);
-    expect(SAMPLE_VARIANTS.snareCenter.layers.length).toBeGreaterThanOrEqual(3);
-    expect(SAMPLE_VARIANTS.snareCross.layers.length).toBeGreaterThanOrEqual(3);
-    expect(SAMPLE_VARIANTS.hatClosed.layers.length).toBeGreaterThanOrEqual(3);
-    expect(SAMPLE_VARIANTS.crash.layers.length).toBeGreaterThanOrEqual(2);
-    expect(SAMPLE_VARIANTS.highTom.layers[0].length).toBeGreaterThanOrEqual(2);
+    for (const lane of LANE_IDS) {
+      expect(LANE_INFO[lane].label.length, lane).toBeGreaterThan(1);
+      expect(VOICES, lane).toContain(LANE_INFO[lane].defaultVoice);
+      expect(VOICE_INFO[LANE_INFO[lane].defaultVoice].lane, lane).toBe(lane);
+    }
+    // Low reverb send: tight, dry drums by default; kick/snare centred, percussion spread.
+    expect(DRUM_REVERB_SEND).toBeGreaterThan(0);
+    expect(DRUM_REVERB_SEND).toBeLessThanOrEqual(0.1);
+    expect(VOICE_PAN.kick).toBe(0);
+    expect(Math.abs(VOICE_PAN.snare)).toBeLessThan(0.1);
+    expect(VOICE_PAN.hatClosed).toBeLessThan(0);
+    expect(VOICE_PAN.rideBell).toBeGreaterThan(0);
+    expect(VOICE_PAN.highTom).toBeLessThan(0);
+    expect(VOICE_PAN.lowTom).toBeGreaterThan(0);
   });
 
-  it('implements the opening accent as a 0.2 s choke of the existing crash recording (no extra WAVs)', () => {
-    const crash = SAMPLE_VARIANTS.crash;
-    const choke = SAMPLE_VARIANTS.crashChoke;
-    expect(choke.lane).toBe('cymbal');
-    expect(choke.chokeGroup).toBeNull();
-    expect(choke.chokeSeconds).toBe(0.2);
-    expect(choke.layers).toEqual(crash.layers);
-    expect(choke.layers.flat().map((entry) => entry.file)).toEqual(['samples/kit/crash_v1_1.wav', 'samples/kit/crash_v2_1.wav']);
-    expect(crash.chokeSeconds).toBeUndefined();
-    // The full crash recording is still the original ~2 s cymbal; only the choke alias is short at playback.
-    expect(crash.layers.flat().every((entry) => entry.seconds > 1.5)).toBe(true);
-    expect(choke.gain).toBeGreaterThan(crash.gain);
-    expect(choke.gain).toBeLessThan(crash.gain * 2);
-  });
-
-  it('has every WAV bundled locally with valid RIFF/WAVE headers and a compact footprint', () => {
-    const seenFiles = new Set<string>();
-    const paths: string[] = [];
-    for (const variant of Object.values(SAMPLE_VARIANTS)) {
-      for (const layer of variant.layers) {
-        for (const entry of layer) {
-          if (seenFiles.has(entry.file)) continue;
-          seenFiles.add(entry.file);
-          paths.push(path.join(publicDir, entry.file));
-        }
+  it('ships no bundled sample files or sample references', () => {
+    const root = process.cwd();
+    expect(fs.existsSync(path.join(root, 'public', 'samples'))).toBe(false);
+    const walk = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, item.name);
+        if (item.isDirectory()) out.push(...walk(full));
+        else out.push(full);
       }
-    }
-    let totalBytes = 0;
-    for (const filePath of paths) {
-      expect(fs.existsSync(filePath), filePath).toBe(true);
-      const stat = fs.statSync(filePath);
-      expect(stat.size, filePath).toBeGreaterThan(2000);
-      const header = fs.readFileSync(filePath).subarray(0, 12);
-      expect(header.toString('ascii', 0, 4), filePath).toBe('RIFF');
-      expect(header.toString('ascii', 8, 12), filePath).toBe('WAVE');
-      totalBytes += stat.size;
-    }
-    // Exactly the original 53 recordings; the choke accent is an alias and adds no files.
-    expect(paths).toHaveLength(53);
-    for (const filePath of paths) expect(path.basename(filePath)).not.toContain('crashChoke');
-    const onDisk = fs.readdirSync(path.join(publicDir, 'samples', 'kit')).filter((name) => name.endsWith('.wav'));
-    expect(onDisk).toHaveLength(paths.length);
-    expect(totalBytes).toBeGreaterThan(2_000_000);
-    expect(totalBytes).toBeLessThan(4_000_000);
-    // Only the original single-kit folder ships; retired and experimental folders are gone.
-    expect(fs.existsSync(path.join(publicDir, 'samples', 'kit'))).toBe(true);
-    expect(fs.existsSync(path.join(publicDir, 'samples', 'kits'))).toBe(false);
-    expect(fs.existsSync(path.join(publicDir, 'samples', 'tabla'))).toBe(false);
-    const publicSamples = JSON.parse(fs.readFileSync(path.join(publicDir, 'samples', 'manifest.json'), 'utf8')) as {
-      version: string;
-      variants: Array<{ id: string; files: string[] }>;
+      return out;
     };
-    expect(publicSamples.version).toBe(SAMPLE_KIT_VERSION);
-    expect(publicSamples.variants).toHaveLength(Object.keys(SAMPLE_VARIANTS).length);
-    const publicChoke = publicSamples.variants.find((variant) => variant.id === 'crashChoke');
-    expect(publicChoke?.files).toEqual(['samples/kit/crash_v1_1.wav', 'samples/kit/crash_v2_1.wav']);
-    expect(fs.existsSync(path.join(publicDir, 'icon.svg'))).toBe(true);
-    const manifest = fs.readFileSync(path.join(publicDir, 'manifest.webmanifest'), 'utf8');
-    expect(manifest).toContain('"start_url": "./"');
-    expect(manifest).not.toMatch(/"\/[A-Za-z]/);
+    const publicFiles = walk(path.join(root, 'public'));
+    expect(publicFiles.some((file) => file.endsWith('.wav'))).toBe(false);
+    const srcFiles = walk(path.join(root, 'src')).filter((file) => file.endsWith('.ts'));
+    for (const file of srcFiles) {
+      const text = fs.readFileSync(file, 'utf8');
+      expect(text, path.basename(file)).not.toMatch(/sampleManifest|SAMPLE_VARIANTS|SAMPLE_KITS|decodeAudioData|\.wav\b/);
+    }
+  });
+});
+
+describe('JSON persistence and project import/export', () => {
+  it('round-trips the studio state at schema v4 without removed accent fields', () => {
+    const studio = createDefaultStudioState();
+    studio.meter = cloneMeter(getBuiltinMeter('meter-78')!);
+    studio.groove = cloneGroove(getBuiltinGroove('prog-78-drive')!);
+    studio.bpm = 137;
+    studio.masterVolume = 0.66;
+    studio.drone.enabled = true;
+    const json = serializeProject(studio);
+    const exported = JSON.parse(json) as Record<string, unknown>;
+    expect(exported.schemaVersion).toBe(PROJECT_SCHEMA_VERSION);
+    expect(exported.schemaVersion).toBe(4);
+    expect('practiceLog' in exported).toBe(false);
+    expect('sampleKitVersion' in exported).toBe(false);
+    expect('accentMode' in (exported.studio as Record<string, unknown>)).toBe(false);
+    expect('density' in (exported.studio as Record<string, unknown>)).toBe(false);
+    const parsed = parseProjectFile(json);
+    expect(parsed.studio.meter).toEqual(studio.meter);
+    expect(parsed.studio.groove).toEqual(studio.groove);
+    expect(parsed.studio.bpm).toBe(137);
+    expect(parsed.studio.masterVolume).toBe(0.66);
+    expect(parsed.studio.drone).toEqual(studio.drone);
+    expect(parsed.studio.version).toBe(2);
   });
 
-  it('keeps the product language Western and drum-focused across the shipped copy', () => {
+  it('keeps pristine built-in meters and grooves recognisable after a JSON round trip', () => {
+    const studio = createDefaultStudioState();
+    const parsed = parseProjectFile(serializeProject(studio));
+    expect(wasMeterCustomised(parsed.studio.meter)).toBe(false);
+    expect(isGrooveEdited(parsed.studio.groove)).toBe(false);
+    parsed.studio.groove.hitsByStep[0].pop();
+    expect(isGrooveEdited(parsed.studio.groove)).toBe(true);
+    parsed.studio.meter.name = 'Edited meter name';
+    expect(wasMeterCustomised(parsed.studio.meter)).toBe(true);
+  });
+
+  it('round-trips custom meters, edited grooves and generated polyrhythms', () => {
+    const meter = makePolyrhythmMeter(4, 5);
+    const groove = makePolyrhythmGroove(meter);
+    groove.hitsByStep[0].push({ lane: 'perc', voice: 'shaker', velocity: 0.3 });
+    groove.lanes = [...groove.lanes, 'perc' as LaneId].sort((a, b) => LANE_IDS.indexOf(a) - LANE_IDS.indexOf(b));
+    const studio = { ...createDefaultStudioState(), meter, groove, bpm: 133 };
+    const parsed = parseProjectFile(serializeProject(studio));
+    expect(parsed.studio.meter).toEqual(meter);
+    expect(parsed.studio.groove).toEqual(groove);
+    expect(parsed.studio.bpm).toBe(133);
+  });
+
+  it('rejects malformed, hostile or retired files with useful errors', () => {
+    expect(() => parseProjectFile('not json')).toThrow(/valid JSON/i);
+    expect(() => parseProjectFile(JSON.stringify({ kind: 'something-else', schemaVersion: 4 }))).toThrow(/not a Polyrhythm/i);
+    expect(() => parseProjectFile(JSON.stringify({ kind: 'polyrhythm-jam-project', schemaVersion: 99 }))).toThrow(/schema/i);
+    for (const retired of [1, 2, 3]) {
+      const old = { kind: 'polyrhythm-jam-project', schemaVersion: retired, studio: createDefaultStudioState() };
+      expect(() => parseProjectFile(JSON.stringify(old)), `schema v${retired}`).toThrow(/schema/i);
+    }
+    const base = () => JSON.parse(serializeProject(createDefaultStudioState()));
+    const badGroups = base();
+    badGroups.studio.meter.groups = [4, 4, 4];
+    expect(() => parseProjectFile(JSON.stringify(badGroups))).toThrow();
+    const badVoice = base();
+    badVoice.studio.groove.hitsByStep[0][0].voice = 'evil.wav';
+    expect(() => parseProjectFile(JSON.stringify(badVoice))).toThrow(/voice/i);
+    const wrongLane = base();
+    wrongLane.studio.groove.hitsByStep[0][0].voice = 'crash';
+    expect(() => parseProjectFile(JSON.stringify(wrongLane))).toThrow(/does not belong/i);
+    const badVelocity = base();
+    badVelocity.studio.groove.hitsByStep[0][0].velocity = 2;
+    expect(() => parseProjectFile(JSON.stringify(badVelocity))).toThrow(/velocity/i);
+    const shortGroove = base();
+    shortGroove.studio.groove.hitsByStep.pop();
+    expect(() => parseProjectFile(JSON.stringify(shortGroove))).toThrow(/steps/);
+    const badBars = base();
+    badBars.studio.groove.bars = 9;
+    expect(() => parseProjectFile(JSON.stringify(badBars))).toThrow(/bars/i);
+    const badBpm = base();
+    badBpm.studio.bpm = 9999;
+    expect(() => parseProjectFile(JSON.stringify(badBpm))).toThrow(/bpm/i);
+    const badDrone = base();
+    badDrone.studio.drone.rootHz = -5;
+    expect(() => parseProjectFile(JSON.stringify(badDrone))).toThrow(/rootHz/i);
+    const badVolume = base();
+    badVolume.studio.masterVolume = 3;
+    expect(() => parseProjectFile(JSON.stringify(badVolume))).toThrow(/masterVolume/i);
+    const badAccents = base();
+    badAccents.studio.meter.accentsByStep = ['downbeat'];
+    const parsedExtra = parseProjectFile(JSON.stringify(badAccents));
+    expect('accentsByStep' in parsedExtra.studio.meter).toBe(false);
+  });
+
+  it('rejects bad stored JSON and provides a clean drum-first default', () => {
+    expect(parseStoredStudio('{ bad json')).toBeNull();
+    expect(parseStoredStudio(null)).toBeNull();
+    expect(parseStoredStudio(JSON.stringify({ ...createDefaultStudioState(), bpm: 10 }))).toBeNull();
+    expect(parseStoredStudio(JSON.stringify(createDefaultStudioState()))?.groove.id).toBe('fusion-44-pocket');
+    const state = createDefaultStudioState();
+    expect(state.meter.id).toBe('meter-44');
+    expect(state.groove.id).toBe('fusion-44-pocket');
+    expect(state.bpm).toBe(100);
+    expect(state.masterVolume).toBe(0.82);
+    expect(state.drone.enabled).toBe(false);
+    expect(validateGroove(state.groove, state.meter)).toEqual([]);
+  });
+});
+
+describe('Standard MIDI File export (24 PPQN)', () => {
+  it('writes a format 0 SMF header, 4/4 time signature, tempo and every drum note of the phrase', () => {
+    const meter = getBuiltinMeter('meter-44')!;
+    const groove = getBuiltinGroove('fusion-44-pocket')!;
+    const parsed = parseTrack(buildMidiFile(meter, groove, { bpm: 120 }));
+    expect(parsed.division).toBe(24);
+    expect(parsed.format).toBe(0);
+    expect(parsed.tracks).toBe(1);
+    expect(parsed.tempo).toBe(500_000);
+    expect(parsed.timeSignature).toEqual([4, 2, 24, 8]);
+    expect(parsed.trackName).toContain('4/4 Fusion Pocket');
+    expect(parsed.trackName).toContain('Common time');
+    expect(parsed.endTick).toBe(192); // 32 steps × 6 ticks
+    expect(parsed.noteOns.length).toBeGreaterThan(0);
+    expect(parsed.noteOffs).toHaveLength(parsed.noteOns.length);
+    expect(parsed.noteOns.every((event) => event.channel === 9)).toBe(true);
+    // Kick: 0, 6, 10, 16, 22, 26 → ticks
+    expect(parsed.noteOns.filter((event) => event.note === 36).map((event) => event.tick)).toEqual([0, 36, 60, 96, 132, 156]);
+    // Backbeat snares at steps 4, 12, 20, 28: velocity 0.9 → MIDI 114, velocity 0.95 → MIDI 121.
+    const snareHits = parsed.noteOns.filter((event) => event.note === 38 && event.velocity >= midiVelocity(0.85));
+    expect(snareHits.map((event) => event.tick)).toEqual([24, 72, 120, 168]);
+    expect(snareHits.map((event) => event.velocity)).toEqual([114, 121, 114, 121]);
+    expect(midiVelocity(0.9)).toBe(114);
+    expect(midiVelocity(0.35)).toBe(44);
+    // Ghost snares at steps 7, 9, 15, 23, 25 keep their authored ghost velocity
+    const ghostSnares = parsed.noteOns.filter((event) => event.note === 38 && event.velocity === midiVelocity(VELOCITY.ghost));
+    expect(ghostSnares.map((event) => event.tick)).toEqual([42, 54, 90, 138, 150]);
+    // Bar 2 fill: soft snare at 29 → tick 174, high tom 30 → 180, low tom 31 → 186
+    const fill = parsed.noteOns.filter((event) => event.tick >= 174).map((event) => `${event.tick}:${event.note}:${event.velocity}`);
+    expect(fill).toContain(`174:38:${midiVelocity(VELOCITY.soft)}`);
+    expect(fill).toContain(`180:50:${midiVelocity(0.8)}`);
+    expect(fill).toContain(`186:45:${midiVelocity(0.86)}`);
+    // Ghost hats on every odd 16th except the fill step 31 (velocity 0.32 → MIDI 41)
+    const ghostHatTicks = parsed.noteOns.filter((event) => event.note === 42 && event.velocity === Math.round(0.32 * 127)).map((event) => event.tick);
+    expect(ghostHatTicks).toContain(6);
+    expect(ghostHatTicks).toContain(90);
+    expect(ghostHatTicks).not.toContain(186);
+  });
+
+  it('emits odd, compound and 16th-note meters with the right numerator, denominator, end tick and tempo', () => {
+    const cases: Array<[string, string, number[], number]> = [
+      ['meter-78', 'prog-78-drive', [7, 3, 12, 8], 168],
+      ['meter-54', 'prog-54-drive-32', [5, 2, 24, 8], 240],
+      ['meter-118', 'prog-118-drive', [11, 3, 12, 8], 264],
+      ['meter-138', 'prog-138-drive', [13, 3, 12, 8], 312],
+      ['meter-158', 'prog-158-cascade', [15, 3, 12, 8], 180],
+      ['meter-94', 'prog-94-cinematic', [9, 2, 24, 8], 216],
+      ['meter-1716', 'prog-1716-riff', [17, 4, 6, 8], 204],
+      ['meter-516', 'prog-516-burst', [5, 4, 6, 8], 60],
+    ];
+    for (const [meterId, grooveId, timeSignature, endTick] of cases) {
+      const parsed = parseTrack(buildMidiFile(getBuiltinMeter(meterId)!, getBuiltinGroove(grooveId)!, { bpm: 132 }));
+      expect(parsed.timeSignature, meterId).toEqual(timeSignature);
+      expect(parsed.endTick, meterId).toBe(endTick);
+      expect(parsed.tempo, meterId).toBe(Math.round(60_000_000 / 132));
+    }
+  });
+
+  it('exports the polyrhythm phrase and lets the user double the global tempo', () => {
+    const meter = getBuiltinMeter('meter-poly-34')!;
+    const groove = getBuiltinGroove('poly-34-pocket')!;
+    const at100 = parseTrack(buildMidiFile(meter, groove, { bpm: 100 }));
+    const at140 = parseTrack(buildMidiFile(meter, groove, { bpm: 140 }));
+    expect(at100.tempo).toBe(600_000);
+    expect(at140.tempo).toBe(Math.round(60_000_000 / 140));
+    // Same notes, only tempo differs: the groove never carries a tempo of its own.
+    expect(at140.noteOns).toEqual(at100.noteOns);
+    expect(at100.endTick).toBe(144); // 24 steps × 6 ticks
+    expect(at100.timeSignature).toEqual([3, 2, 24, 8]);
+    expect(at100.noteOns.filter((event) => event.note === 36).map((event) => event.tick)).toEqual([0, 24, 48, 72, 96, 120]);
+    expect(at100.noteOns.filter((event) => event.note === 38).map((event) => event.tick)).toEqual([18, 36, 54, 90, 108, 126]);
+    expect(at100.noteOns.filter((event) => event.note === 53).map((event) => event.tick)).toEqual([0, 72]);
+    expect(at100.noteOns.filter((event) => event.note === 50).map((event) => event.tick)).toEqual([132]);
+    expect(at100.noteOns.filter((event) => event.note === 45).map((event) => event.tick)).toEqual([138]);
+  });
+
+  it('uses longer MIDI notes only for open hats, ride bells and crashes', () => {
+    const meter = getBuiltinMeter('meter-54')!;
+    const groove = cloneGroove(getBuiltinGroove('prog-54-drive-32')!);
+    // Add a manual crash on the empty cymbal slot at step 1 of bar 1 (tick 0).
+    groove.hitsByStep[0].push({ lane: 'cymbal', voice: 'crash', velocity: 0.6 });
+    groove.hitsByStep[0].sort((a, b) => LANE_IDS.indexOf(a.lane) - LANE_IDS.indexOf(b.lane));
+    const parsed = parseTrack(buildMidiFile(meter, groove, { bpm: 100 }));
+    // Crash at step 0 (tick 0) lasts 3 steps → off at tick 18; ride bell at step 12 (tick 72) lasts 2 steps → off at 84.
+    expect(parsed.noteOns.some((event) => event.note === 49 && event.tick === 0)).toBe(true);
+    expect(parsed.noteOffs.some((event) => event.note === 49 && event.tick === 18)).toBe(true);
+    expect(parsed.noteOffs.some((event) => event.note === 53 && event.tick === 84)).toBe(true);
+    // Kick at step 0 lasts one step → off at tick 6.
+    expect(parsed.noteOffs.some((event) => event.note === 36 && event.tick === 6)).toBe(true);
+    // Open hat at step 14 (tick 84) lasts two steps → off at tick 96.
+    const openHat = parsed.noteOns.find((event) => event.note === 46 && event.tick === 84);
+    expect(openHat).toBeDefined();
+    expect(parsed.noteOffs.some((event) => event.note === 46 && event.tick === 96)).toBe(true);
+  });
+});
+
+describe('copy and product focus', () => {
+  it('keeps the product language Western, drum-focused and free of sample-kit leftovers', () => {
     const files = [
       'index.html',
       'README.md',
-      'package.json',
       'THIRD_PARTY_NOTICES.md',
+      'package.json',
       'public/manifest.webmanifest',
-      'public/samples/manifest.json',
       'src/types.ts',
       'src/io.ts',
       'src/main.ts',
       'src/audio/engine.ts',
       'src/audio/presets.ts',
-      'src/audio/sampleManifest.ts',
-      'scripts/prepare_samples.py',
+      'src/styles.css',
     ];
     const forbidden = /\b(tabla|tablas|teental|tintal|theka|bols?|khali|bayan|dayan|matras?|vibhagas?|aksak|mmiron|hindustani|carnatic|sargam)\b|\bSa\b|\bPa\b|Sa[–-]Pa/i;
     for (const relative of files) {
@@ -941,271 +862,11 @@ describe('sample kit manifest and bundled assets', () => {
       const match = text.match(forbidden);
       expect(match, `${relative} contains ${match?.[0]}`).toBeNull();
     }
+    for (const relative of ['index.html', 'README.md', 'THIRD_PARTY_NOTICES.md', 'public/manifest.webmanifest']) {
+      const text = fs.readFileSync(path.resolve(process.cwd(), relative), 'utf8');
+      expect(text, relative).not.toMatch(/Virtuosity|samples\/kit|kit-select|five selectable|drum kit dropdown/i);
+    }
     const presets = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/presets.ts'), 'utf8');
-    expect(presets).not.toMatch(/['"](sam|khali)['"]/);
-  });
-});
-
-describe('JSON persistence and project import/export', () => {
-  it('round-trips the full studio state through serialize/parse (schema v3, no log)', () => {
-    const studio = createDefaultStudioState();
-    studio.groove = cloneGroove(getBuiltinGroove('poly-34-pocket')!);
-    studio.meter = cloneMeter(getBuiltinMeter('meter-poly-34')!);
-    studio.bpm = 96;
-    studio.accentMode = 'apex';
-    studio.density = 40;
-    studio.drone.enabled = true;
-    const json = serializeProject(studio);
-    const exported = JSON.parse(json) as Record<string, unknown>;
-    expect(exported.schemaVersion).toBe(3);
-    expect('practiceLog' in exported).toBe(false);
-    const parsed = parseProjectFile(json);
-    expect(parsed.studio.meter).toEqual(studio.meter);
-    expect(parsed.studio.groove).toEqual(studio.groove);
-    expect(parsed.studio.drone).toEqual(studio.drone);
-    expect(parsed.studio.bpm).toBe(96);
-    expect('practiceLog' in parsed).toBe(false);
-    expect('kitId' in parsed.studio).toBe(false);
-  });
-
-  it('keeps pristine built-in meters and grooves recognisable after a JSON round trip', () => {
-    const studio = createDefaultStudioState();
-    studio.meter = cloneMeter(getBuiltinMeter('meter-poly-34')!);
-    studio.groove = cloneGroove(getBuiltinGroove('poly-34-pocket')!);
-    studio.bpm = 96;
-    const parsed = parseProjectFile(serializeProject(studio));
-    expect(wasMeterCustomised(parsed.studio.meter)).toBe(false);
-    expect(isGrooveEdited(parsed.studio.groove)).toBe(false);
-    parsed.studio.bpm = 97;
-    parsed.studio.groove.hitsByStep[0].pop();
-    expect(isGrooveEdited(parsed.studio.groove)).toBe(true);
-    parsed.studio.meter.name = 'Edited meter name';
-    expect(wasMeterCustomised(parsed.studio.meter)).toBe(true);
-  });
-
-  it('round-trips custom meters, edited grooves, and generated polyrhythm meters', () => {
-    const meter = makePolyrhythmMeter(4, 5);
-    const groove = makePolyrhythmGroove(meter);
-    groove.hitsByStep[0].push({ lane: 'perc', accent: 'ghost', variant: 'claves' });
-    const lanesWithPerc: LaneId[] = [...groove.lanes, 'perc'];
-    groove.lanes = lanesWithPerc.sort((a, b) => LANE_IDS.indexOf(a) - LANE_IDS.indexOf(b));
-    const studio = {
-      ...createDefaultStudioState(),
-      meter,
-      groove,
-      bpm: 92,
-      accentMode: 'flat' as const,
-      density: 33,
-    };
-    const parsed = parseProjectFile(serializeProject(studio));
-    expect(parsed.studio.meter).toEqual(meter);
-    expect(parsed.studio.groove).toEqual(groove);
-    expect(parsed.studio.bpm).toBe(92);
-  });
-
-  it('rejects malformed, hostile or retired files with useful errors', () => {
-    expect(() => parseProjectFile('not json')).toThrow(/valid JSON/i);
-    expect(() => parseProjectFile(JSON.stringify({ kind: 'something-else', schemaVersion: 3 }))).toThrow(/not a Polyrhythm/i);
-    expect(() => parseProjectFile(JSON.stringify({ kind: 'polyrhythm-jam-project', schemaVersion: 99 }))).toThrow(/schema/i);
-    const base = JSON.parse(serializeProject(createDefaultStudioState()));
-    base.studio.meter.groups = [4, 4, 4];
-    expect(() => parseProjectFile(JSON.stringify(base))).toThrow();
-    const base2 = JSON.parse(serializeProject(createDefaultStudioState()));
-    base2.studio.groove.hitsByStep[0][0].variant = 'evil.wav';
-    expect(() => parseProjectFile(JSON.stringify(base2))).toThrow(/sample variant/i);
-    const base3 = JSON.parse(serializeProject(createDefaultStudioState()));
-    base3.studio.groove.hitsByStep.pop();
-    expect(() => parseProjectFile(JSON.stringify(base3))).toThrow(/steps/);
-    const base4 = JSON.parse(serializeProject(createDefaultStudioState()));
-    base4.studio.bpm = 9999;
-    expect(() => parseProjectFile(JSON.stringify(base4))).toThrow(/bpm/i);
-    const base5 = JSON.parse(serializeProject(createDefaultStudioState()));
-    base5.studio.drone.rootHz = -5;
-    expect(() => parseProjectFile(JSON.stringify(base5))).toThrow(/rootHz/i);
-    // Retired accent names from older builds are not accepted.
-    const retiredGrooveAccent = JSON.parse(serializeProject(createDefaultStudioState()));
-    retiredGrooveAccent.studio.groove.hitsByStep[4][0].accent = 'sam';
-    expect(() => parseProjectFile(JSON.stringify(retiredGrooveAccent))).toThrow(/accent/i);
-    const retiredMetricAccent = JSON.parse(serializeProject(createDefaultStudioState()));
-    retiredMetricAccent.studio.meter.accentsByStep[0] = 'khali';
-    expect(() => parseProjectFile(JSON.stringify(retiredMetricAccent))).toThrow(/accent/i);
-    // Unknown/extra fields such as a retired kitId are ignored, so files from the experimental build still load.
-    const extraFields = JSON.parse(serializeProject(createDefaultStudioState()));
-    extraFields.studio.kitId = 'lofi';
-    const parsedExtra = parseProjectFile(JSON.stringify(extraFields));
-    expect(parsedExtra.studio.groove.id).toBe('fusion-44-pocket');
-    expect('kitId' in parsedExtra.studio).toBe(false);
-  });
-
-  it('rejects retired schema versions and bad stored JSON', () => {
-    const state = createDefaultStudioState();
-    for (const schemaVersion of [1, 2]) {
-      const retired = {
-        kind: 'polyrhythm-jam-project',
-        schemaVersion,
-        exportedAt: '2026-01-02T03:04:05.000Z',
-        sampleKitVersion: 'virtuosity-cc0-v2',
-        studio: state,
-      };
-      expect(() => parseProjectFile(JSON.stringify(retired)), `schema v${schemaVersion}`).toThrow(/schema/i);
-    }
-    expect(parseStoredStudio('{ bad json')).toBeNull();
-    expect(parseStoredStudio(null)).toBeNull();
-    expect(parseStoredStudio(JSON.stringify({ ...createDefaultStudioState(), bpm: 10 }))).toBeNull();
-    expect(parseStoredStudio(JSON.stringify(createDefaultStudioState()))?.groove.id).toBe('fusion-44-pocket');
-  });
-
-  it('provides a safe drum-first default studio with the 4/4 fusion pocket and the drone off', () => {
-    const state = createDefaultStudioState();
-    expect(state.meter.id).toBe('meter-44');
-    expect(state.groove.id).toBe('fusion-44-pocket');
-    expect(state.bpm).toBe(getBuiltinGroove('fusion-44-pocket')!.bpm);
-    expect(state.drone.enabled).toBe(false);
-    expect(validateGroove(state.groove, state.meter)).toEqual([]);
-  });
-});
-
-describe('tempo regulation and velocity layers', () => {
-  it('regulates tempo to whole BPM inside every groove window and keeps it steady across groove changes', () => {
-    for (const groove of BUILTIN_GROOVES) {
-      expect(groove.bpm, groove.id).toBeGreaterThanOrEqual(groove.bpmRange[0]);
-      expect(groove.bpm, groove.id).toBeLessThanOrEqual(groove.bpmRange[1]);
-      expect(groove.bpmRange[1] - groove.bpmRange[0], groove.id).toBeLessThanOrEqual(56);
-      expect(groove.bpmRange[0], groove.id).toBeGreaterThanOrEqual(60);
-      expect(groove.bpmRange[1], groove.id).toBeLessThanOrEqual(156);
-      expect(clampBpmToGroove(groove.bpm, groove), groove.id).toBe(groove.bpm);
-    }
-    const fusion = getBuiltinGroove('fusion-44-pocket')!;
-    const drive = getBuiltinGroove('prog-44-drive')!;
-    const slowBlues = getBuiltinGroove('prog-128-slow-burn')!;
-    // Fractional tempos round to a whole BPM.
-    expect(clampBpmToGroove(104.4, fusion)).toBe(104);
-    expect(clampBpmToGroove(103.6, fusion)).toBe(104);
-    // Out-of-range tempos are clamped to the groove window, never left unregulated.
-    expect(clampBpmToGroove(220, fusion)).toBe(fusion.bpmRange[1]);
-    expect(clampBpmToGroove(20, fusion)).toBe(fusion.bpmRange[0]);
-    expect(clampBpmToGroove(Number.NaN, fusion)).toBe(fusion.bpmRange[0]);
-    // Switching grooves keeps an in-range current tempo; otherwise it is pulled to the nearest bound.
-    expect(clampBpmToGroove(104, drive)).toBe(104);
-    expect(clampBpmToGroove(104, slowBlues)).toBe(slowBlues.bpmRange[1]);
-    expect(slowBlues.bpmRange[1]).toBeLessThan(104);
-    expect(drive.bpmRange[0]).toBeLessThanOrEqual(104);
-    expect(drive.bpmRange[1]).toBeGreaterThanOrEqual(104);
-  });
-
-  it('maps accent velocities onto soft, medium and hard sample layers', () => {
-    expect(velocityLayerIndex(ARTICULATIONS.ghost.velocity, 3)).toBe(0);
-    expect(velocityLayerIndex(ARTICULATIONS.offbeat.velocity, 3)).toBe(1);
-    expect(velocityLayerIndex(ARTICULATIONS.neutral.velocity, 3)).toBe(1);
-    expect(velocityLayerIndex(ARTICULATIONS.group.velocity, 3)).toBe(1);
-    expect(velocityLayerIndex(ARTICULATIONS.backbeat.velocity, 3)).toBe(2);
-    expect(velocityLayerIndex(ARTICULATIONS.apex.velocity, 3)).toBe(2);
-    expect(velocityLayerIndex(ARTICULATIONS.downbeat.velocity, 3)).toBe(2);
-    expect(velocityLayerIndex(ARTICULATIONS.ghost.velocity, 2)).toBe(0);
-    expect(velocityLayerIndex(ARTICULATIONS.offbeat.velocity, 2)).toBe(0);
-    expect(velocityLayerIndex(ARTICULATIONS.group.velocity, 2)).toBe(1);
-    expect(velocityLayerIndex(ARTICULATIONS.downbeat.velocity, 2)).toBe(1);
-    expect(velocityLayerIndex(ARTICULATIONS.downbeat.velocity, 1)).toBe(0);
-  });
-});
-
-describe('Standard MIDI File export (24 PPQN)', () => {
-  it('writes a format 0 SMF header with 24 PPQN, tempo, 4/4 time signature, and drum note events', () => {
-    const meter = getBuiltinMeter('meter-44')!;
-    const groove = getBuiltinGroove('fusion-44-pocket')!;
-    const bytes = buildMidiFile(meter, groove, { bpm: 120, accentMode: 'authentic', density: 100 });
-    const parsed = parseTrack(bytes);
-    expect(parsed.division).toBe(24);
-    expect(parsed.format).toBe(0);
-    expect(parsed.tracks).toBe(1);
-    expect(parsed.tempo).toBe(500_000); // 120 BPM
-    expect(parsed.timeSignature).toEqual([4, 2, 24, 8]);
-    expect(parsed.trackName).toContain('4/4 Fusion Pocket');
-    expect(parsed.trackName).toContain('Common time');
-    expect(parsed.endTick).toBe(96);
-    expect(parsed.noteOns.length).toBeGreaterThan(0);
-    expect(parsed.noteOffs).toHaveLength(parsed.noteOns.length);
-    // All note-ons are on MIDI channel 10 (zero-based channel 9).
-    expect(parsed.noteOns.every((event) => event.channel === 9)).toBe(true);
-    // Kick 1, 2&, 3& → ticks 0, 36, 60 on GM kick note 36.
-    expect(parsed.noteOns.filter((event) => event.note === 36).map((event) => event.tick)).toEqual([0, 36, 60]);
-    // Snare backbeats at steps 4 and 12 → ticks 24 and 72 with the backbeat velocity.
-    const snareHits = parsed.noteOns.filter((event) => event.note === 38 && event.velocity === ARTICULATIONS.backbeat.velocity);
-    expect(snareHits.map((event) => event.tick)).toEqual([24, 72]);
-    expect(snareHits[0].velocity).toBe(ARTICULATIONS.backbeat.velocity);
-    // Ghost hats sit on the odd 16th steps: step 1 → tick 6, step 3 → tick 18, … step 15 → tick 90.
-    const ghostHats = parsed.noteOns.filter((event) => event.note === 42 && event.velocity === ARTICULATIONS.ghost.velocity);
-    expect(ghostHats.map((event) => event.tick)).toEqual([6, 18, 30, 42, 54, 66, 78, 90]);
-    // The opening accent is the choked crash (GM splash 55) with a short 3-tick note, not a ringing crash.
-    const chokeAccent = parsed.noteOns.find((event) => event.tick === 0 && event.note === 55);
-    expect(chokeAccent?.velocity).toBe(ARTICULATIONS.apex.velocity);
-    expect(parsed.noteOns.some((event) => event.note === 49)).toBe(false);
-    expect(parsed.noteOffs.some((event) => event.tick === 3 && event.note === 55)).toBe(true);
-  });
-
-  it('applies density gating and accent-override velocities to the exported notes', () => {
-    const meter = getBuiltinMeter('meter-44')!;
-    const groove = getBuiltinGroove('fusion-44-pocket')!;
-    const silentGhosts = parseTrack(buildMidiFile(meter, groove, { bpm: 100, accentMode: 'authentic', density: 0 }));
-    expect(silentGhosts.noteOns.some((event) => event.velocity === ARTICULATIONS.ghost.velocity)).toBe(false);
-    expect(silentGhosts.noteOns.some((event) => event.note === 36)).toBe(true);
-    // Ghost snare at step 7 (tick 42) disappears at density 0; the backbeat snares remain.
-    expect(silentGhosts.noteOns.filter((event) => event.note === 38).map((event) => event.tick)).toEqual([24, 72]);
-
-    const flat = parseTrack(buildMidiFile(meter, groove, { bpm: 100, accentMode: 'flat', density: 100 }));
-    const velocities = new Set(flat.noteOns.map((event) => event.velocity));
-    expect([...velocities]).toEqual([ARTICULATIONS.neutral.velocity]);
-
-    const apex = parseTrack(buildMidiFile(meter, groove, { bpm: 100, accentMode: 'apex', density: 0 }));
-    const kickAtZero = apex.noteOns.find((event) => event.tick === 0 && event.note === 36);
-    expect(kickAtZero?.velocity).toBe(ARTICULATIONS.downbeat.velocity);
-    const crashAtZero = apex.noteOns.find((event) => event.tick === 0 && event.note === 55);
-    expect(crashAtZero?.velocity).toBe(ARTICULATIONS.apex.velocity);
-    const snareAt24 = apex.noteOns.find((event) => event.tick === 24 && event.note === 38);
-    expect(snareAt24?.velocity).toBe(ARTICULATIONS.ghost.velocity);
-  });
-
-  it('emits odd and compound meters with the right numerator, denominator and metronome click', () => {
-    const cases: Array<[string, string, number[], number]> = [
-      ['meter-78', 'prog-78-drive', [7, 3, 12, 8], 84],
-      ['meter-54', 'prog-54-drive-32', [5, 2, 24, 8], 120],
-      ['meter-118', 'prog-118-drive', [11, 3, 12, 8], 132],
-      ['meter-138', 'prog-138-drive', [13, 3, 12, 8], 156],
-      ['meter-158', 'prog-158-cascade', [15, 3, 12, 8], 180],
-      ['meter-1716', 'prog-1716-riff', [17, 4, 6, 8], 102],
-    ];
-    for (const [meterId, grooveId, timeSignature, endTick] of cases) {
-      const parsed = parseTrack(
-        buildMidiFile(getBuiltinMeter(meterId)!, getBuiltinGroove(grooveId)!, { bpm: 120, accentMode: 'authentic', density: 50 }),
-      );
-      expect(parsed.timeSignature, meterId).toEqual(timeSignature);
-      expect(parsed.endTick, meterId).toBe(endTick);
-    }
-  });
-
-  it('writes section markers on the exported track when a groove defines them', () => {
-    const meter = getBuiltinMeter('meter-78')!;
-    const groove = cloneGroove(getBuiltinGroove('prog-78-drive')!);
-    groove.markersByStep = Array.from({ length: meter.stepsPerCycle }, () => null);
-    groove.markersByStep[0] = 'Riff A';
-    groove.markersByStep[6] = 'Lift';
-    const parsed = parseTrack(buildMidiFile(meter, groove, { bpm: 108, accentMode: 'authentic', density: 50 }));
-    expect(parsed.markers).toEqual([{ tick: 0, text: 'Riff A' }, { tick: 36, text: 'Lift' }]);
-  });
-
-  it('exports a one-cycle polyrhythm with apex kick and choked-crash accent at tick 0', () => {
-    const meter = getBuiltinMeter('meter-poly-34')!;
-    const groove = getBuiltinGroove('poly-34-pocket')!;
-    const parsed = parseTrack(buildMidiFile(meter, groove, { bpm: 96, accentMode: 'authentic', density: 0 }));
-    expect(parsed.endTick).toBe(72);
-    expect(parsed.timeSignature).toEqual([3, 2, 24, 8]);
-    const tick0 = parsed.noteOns.filter((event) => event.tick === 0);
-    expect(tick0.some((event) => event.note === 36 && event.velocity === ARTICULATIONS.apex.velocity)).toBe(true);
-    expect(tick0.some((event) => event.note === 55)).toBe(true);
-    // Snare layer at steps 3, 6, 9 → ticks 18, 36, 54.
-    expect(parsed.noteOns.filter((event) => event.note === 38).map((event) => event.tick)).toEqual([18, 36, 54]);
-    // Density 0 leaves only structure: 3 kicks, 3 snares, 1 short accent, and 6 structural 8th hats.
-    expect(parsed.noteOns.filter((event) => event.note === 42)).toHaveLength(6);
-    expect(parsed.noteOns.some((event) => event.velocity === ARTICULATIONS.ghost.velocity)).toBe(false);
+    expect(presets).not.toMatch(/['"](sam|khali|accentMode|density|swingTicks)['"]/);
   });
 });

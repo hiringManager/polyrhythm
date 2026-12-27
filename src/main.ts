@@ -3,33 +3,37 @@
 import './styles.css';
 import { JamEngine } from './audio/engine';
 import {
-  ACCENT_LABELS,
-  ARTICULATIONS,
   BUILTIN_GROOVES,
   BUILTIN_METERS,
+  DEFAULT_BPM,
   LANE_INFO,
+  MAX_BPM,
+  MAX_PHRASE_BARS,
+  MIN_BPM,
   PPQN,
   RATIO_OPTIONS,
-  clampBpmToGroove,
+  VELOCITY,
+  VOICE_INFO,
+  barGroupLayout,
+  clampBpm,
   cloneGroove,
   cloneMeter,
   createBasicGroove,
   cycleDurationSeconds,
   cycleQuarterBeats,
   deepClone,
-  effectiveSwingTicks,
+  formatNumber,
   getBuiltinGroove,
   getBuiltinGroovesForMeter,
   getBuiltinMeter,
+  grooveLength,
   isGrooveEdited,
   isRatioAllowed,
   lcm,
   makePolyrhythmGroove,
   makePolyrhythmMeter,
   meterToDraft,
-  nextCellAccent,
   parseMeterDraft,
-  resolveHitsForStep,
   stepTicks,
   wasMeterCustomised,
 } from './audio/presets';
@@ -41,8 +45,7 @@ import {
   serializeProject,
 } from './io';
 import {
-  ACCENTS,
-  type AccentMode,
+  LANE_IDS,
   type BeatUnit,
   type EnginePattern,
   type EngineStatus,
@@ -58,35 +61,16 @@ import {
 /* Constants and DOM references                                       */
 /* ------------------------------------------------------------------ */
 
-const STUDIO_KEY = 'polyrhythm.studio.v3';
-/** Retired storage keys from older builds are removed on boot. */
-const LEGACY_STORAGE_KEYS = ['polyrhythm.studio.v1', 'polyrhythm.studio.v2', 'polyrhythm.practice.v1'];
-
-const MODE_LABELS: Record<AccentMode, string> = { authentic: 'Full', flat: 'Flat', apex: 'Apex only' };
-const MODE_HINTS: Record<AccentMode, string> = {
-  authentic: 'Stored accents drive timbre, layer and dynamics.',
-  flat: 'Every hit gets neutral articulation — same groove, no dynamic accents.',
-  apex: 'Only downbeat / apex hits keep full articulation; all other hits play soft and tight.',
-};
-const LANE_SUBTITLES: Record<LaneId, string> = {
-  kick: 'bass drum',
-  snare: 'center · cross-stick',
-  hat: 'closed · open · pedal',
-  toms: 'high · low',
-  perc: 'shaker · cowbell · claves',
-  cymbal: 'choke · crash · ride bell',
-};
-const LANE_ORDER: readonly LaneId[] = ['kick', 'snare', 'hat', 'toms', 'perc', 'cymbal'];
-const SUBDIVISION_OPTIONS: Record<BeatUnit, number[]> = {
-  4: [1, 2, 3, 4, 6, 8, 12, 24],
-  8: [1, 2, 3, 4, 6, 12],
-  16: [1, 2, 3, 6],
-};
+const STUDIO_KEY = 'polyrhythm.studio.v4';
+const LEGACY_STORAGE_KEYS = ['polyrhythm.studio.v1', 'polyrhythm.studio.v2', 'polyrhythm.studio.v3', 'polyrhythm.practice.v1'];
+const LANE_ORDER = LANE_IDS;
+const SUBDIVISION_OPTIONS: Record<BeatUnit, number[]> = { 4: [1, 2, 3, 4, 6, 8, 12, 24], 8: [1, 2, 3, 4, 6, 12], 16: [1, 2, 3, 6] };
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const ROOT_NOTES: Array<{ name: string; hz: number }> = NOTE_NAMES.map((name, index) => {
   const midi = 48 + index;
   return { name: `${name}3`, hz: 440 * Math.pow(2, (midi - 69) / 12) };
 });
+
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
   if (!element) throw new Error(`Missing element #${id}`);
@@ -106,7 +90,6 @@ const bpmDown = byId<HTMLButtonElement>('bpm-down');
 const bpmUp = byId<HTMLButtonElement>('bpm-up');
 const bpmTap = byId<HTMLButtonElement>('bpm-tap');
 const bpmSlider = byId<HTMLInputElement>('bpm-slider');
-const bpmHint = byId<HTMLSpanElement>('bpm-hint');
 const masterVolume = byId<HTMLInputElement>('master-volume');
 const masterOutput = byId<HTMLOutputElement>('master-output');
 const transportReadout = byId<HTMLElement>('transport-readout');
@@ -115,6 +98,22 @@ const cycleProgressFill = byId<HTMLDivElement>('cycle-progress-fill');
 
 const presetSelect = byId<HTMLSelectElement>('preset-select');
 const grooveSelect = byId<HTMLSelectElement>('groove-select');
+const grooveInfo = byId<HTMLDivElement>('groove-info');
+const resetGrooveBtn = byId<HTMLButtonElement>('reset-groove-btn');
+const laneGrid = byId<HTMLDivElement>('lane-grid');
+
+const editPattern = byId<HTMLDetailsElement>('edit-pattern');
+const addLaneSelect = byId<HTMLSelectElement>('add-lane-select');
+const addLaneBtn = byId<HTMLButtonElement>('add-lane-btn');
+const meterForm = byId<HTMLFormElement>('meter-form');
+const editorName = byId<HTMLInputElement>('editor-name');
+const editorBeatUnit = byId<HTMLSelectElement>('editor-beat-unit');
+const editorSubdivision = byId<HTMLSelectElement>('editor-subdivision');
+const editorGroups = byId<HTMLInputElement>('editor-groups');
+const editorPreview = byId<HTMLDivElement>('editor-preview');
+const editorApply = byId<HTMLButtonElement>('editor-apply');
+
+const polyBadge = byId<HTMLSpanElement>('poly-badge');
 const ratioSelect = byId<HTMLSelectElement>('ratio-select');
 const ratioBuild = byId<HTMLButtonElement>('ratio-build');
 const ratioHint = byId<HTMLSpanElement>('ratio-hint');
@@ -123,32 +122,7 @@ const ratioA = byId<HTMLInputElement>('ratio-a');
 const ratioB = byId<HTMLInputElement>('ratio-b');
 const ratioCustomBuild = byId<HTMLButtonElement>('ratio-custom-build');
 
-const grooveInfo = byId<HTMLDivElement>('groove-info');
-const accentModeEl = byId<HTMLDivElement>('accent-mode');
-const accentModeHint = byId<HTMLSpanElement>('accent-mode-hint');
-const densitySlider = byId<HTMLInputElement>('density-slider');
-const densityOutput = byId<HTMLOutputElement>('density-output');
-const densityHint = byId<HTMLSpanElement>('density-hint');
-const swingSlider = byId<HTMLInputElement>('swing-slider');
-const swingOutput = byId<HTMLOutputElement>('swing-output');
-const swingHint = byId<HTMLSpanElement>('swing-hint');
-
-const accentLegend = byId<HTMLDivElement>('accent-legend');
-const addLaneSelect = byId<HTMLSelectElement>('add-lane-select');
-const addLaneBtn = byId<HTMLButtonElement>('add-lane-btn');
-const resetGrooveBtn = byId<HTMLButtonElement>('reset-groove-btn');
-const laneGrid = byId<HTMLDivElement>('lane-grid');
-
-const meterEditor = byId<HTMLDetailsElement>('meter-editor');
-const meterForm = byId<HTMLFormElement>('meter-form');
-const editorName = byId<HTMLInputElement>('editor-name');
-const editorBeatUnit = byId<HTMLSelectElement>('editor-beat-unit');
-const editorSubdivision = byId<HTMLSelectElement>('editor-subdivision');
-const editorGroups = byId<HTMLInputElement>('editor-groups');
-const editorPreview = byId<HTMLDivElement>('editor-preview');
-const editorApply = byId<HTMLButtonElement>('editor-apply');
-const editorClose = byId<HTMLButtonElement>('editor-close');
-
+const droneBadge = byId<HTMLSpanElement>('drone-badge');
 const droneEnabled = byId<HTMLInputElement>('drone-enabled');
 const droneEnabledLabel = byId<HTMLSpanElement>('drone-enabled-label');
 const droneRoot = byId<HTMLSelectElement>('drone-root');
@@ -166,36 +140,26 @@ const exportJsonBtn = byId<HTMLButtonElement>('export-json-btn');
 const importJsonBtn = byId<HTMLButtonElement>('import-json-btn');
 const exportMidiBtn = byId<HTMLButtonElement>('export-midi-btn');
 const importFile = byId<HTMLInputElement>('import-file');
-
 const toastEl = byId<HTMLDivElement>('toast');
 
 /* ------------------------------------------------------------------ */
-/* Helpers                                                            */
+/* Small helpers                                                      */
 /* ------------------------------------------------------------------ */
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
     switch (character) {
-      case '&':
-        return '&amp;';
-      case '<':
-        return '&lt;';
-      case '>':
-        return '&gt;';
-      case '"':
-        return '&quot;';
-      default:
-        return '&#39;';
+      case '&': return '&amp;';
+      case '<': return '&lt;';
+      case '>': return '&gt;';
+      case '"': return '&quot;';
+      default: return '&#39;';
     }
   });
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
-}
-
-function formatNumber(value: number, digits = 2): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(digits).replace(/0+$/, '').replace(/\.$/, '');
 }
 
 function formatHz(value: number): string {
@@ -217,19 +181,43 @@ function populateSelect(
   select.replaceChildren(fragment);
 }
 
+function populateGroupedSelect(
+  select: HTMLSelectElement,
+  groups: Array<{ label: string; options: Array<{ value: string; label: string }> }>,
+): void {
+  const fragment = document.createDocumentFragment();
+  for (const group of groups) {
+    if (group.options.length === 0) continue;
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = group.label;
+    for (const option of group.options) {
+      const node = document.createElement('option');
+      node.value = option.value;
+      node.textContent = option.label;
+      optgroup.appendChild(node);
+    }
+    fragment.appendChild(optgroup);
+  }
+  select.replaceChildren(fragment);
+}
+
 function showToast(message: string, kind: 'info' | 'success' | 'error' = 'info'): void {
   toastEl.textContent = message;
   toastEl.classList.remove('is-error', 'is-success', 'is-visible');
   if (kind === 'error') toastEl.classList.add('is-error');
   if (kind === 'success') toastEl.classList.add('is-success');
-  // reflow so repeated messages retrigger the transition
   void toastEl.offsetWidth;
   toastEl.classList.add('is-visible');
   if (toastTimer !== null) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toastEl.classList.remove('is-visible');
     toastTimer = null;
-  }, kind === 'error' ? 5200 : 3600);
+  }, kind === 'error' ? 5200 : 3200);
+}
+
+function slugify(value: string): string {
+  const slug = value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+  return slug || 'polyrhythm';
 }
 
 /* ------------------------------------------------------------------ */
@@ -247,7 +235,7 @@ function loadInitialStudio(): PersistedStudioState {
 }
 
 let studio: PersistedStudioState = loadInitialStudio();
-
+let lastStraightSelection: { meter: Meter; groove: Groove } | null = null;
 let saveTimer: number | null = null;
 let toastTimer: number | null = null;
 
@@ -259,7 +247,7 @@ function saveStateNow(): void {
   try {
     window.localStorage.setItem(STUDIO_KEY, JSON.stringify(studio));
   } catch {
-    showToast('Local storage is unavailable; changes last only for this open tab.', 'error');
+    showToast('Could not save to this browser — the session still works in memory.', 'error');
   }
 }
 
@@ -270,51 +258,44 @@ function scheduleSave(): void {
     try {
       window.localStorage.setItem(STUDIO_KEY, JSON.stringify(studio));
     } catch {
-      showToast('Local storage is unavailable; changes last only for this open tab.', 'error');
+      showToast('Could not save to this browser — the session still works in memory.', 'error');
     }
-  }, 160);
+  }, 300);
 }
 
 /* ------------------------------------------------------------------ */
-/* Engine status, offline status, and engine creation                 */
+/* Audio status and offline status                                    */
 /* ------------------------------------------------------------------ */
 
 let audioStatus: EngineStatus = 'locked';
-let audioStatusDetail = '';
 let lastAudioErrorAt = 0;
 
 const AUDIO_STATUS_LABELS: Record<EngineStatus, string> = {
-  locked: 'Audio locked — tap once',
-  loading: 'Loading local sample kit…',
+  locked: 'Audio locked — press Play',
   ready: 'Audio ready',
-  suspended: 'Audio suspended — tap to resume',
+  suspended: 'Audio suspended — press Play',
   error: 'Audio unavailable',
 };
 
 function renderAudioStatus(): void {
-  audioStatusEl.classList.remove('is-ready', 'is-loading', 'is-locked', 'is-error');
-  const tone =
-    audioStatus === 'ready'
-      ? 'is-ready'
-      : audioStatus === 'error'
-        ? 'is-error'
-        : audioStatus === 'loading'
-          ? 'is-loading'
-          : 'is-locked';
+  audioStatusEl.classList.remove('is-ready', 'is-locked', 'is-error', 'is-suspended');
+  const tone = audioStatus === 'ready' ? 'is-ready' : audioStatus === 'error' ? 'is-error' : audioStatus === 'suspended' ? 'is-suspended' : 'is-locked';
   audioStatusEl.classList.add(tone);
-  audioStatusTextEl.textContent =
-    audioStatus === 'error'
-      ? audioStatusDetail || AUDIO_STATUS_LABELS.error
-      : audioStatus === 'loading'
-        ? audioStatusDetail || AUDIO_STATUS_LABELS.loading
-        : AUDIO_STATUS_LABELS[audioStatus];
+  audioStatusTextEl.textContent = AUDIO_STATUS_LABELS[audioStatus];
 }
 
-function onEngineStatus(status: EngineStatus, detail?: string): void {
+function onEngineStatus(status: EngineStatus): void {
   audioStatus = status;
-  audioStatusDetail = detail ?? '';
   renderAudioStatus();
   if (engine.transportState !== 'playing') renderIdleTransportReadout();
+}
+
+function notifyAudioError(error: unknown): void {
+  const now = Date.now();
+  if (now - lastAudioErrorAt < 900) return;
+  lastAudioErrorAt = now;
+  const message = error instanceof Error ? error.message : String(error);
+  showToast(`Audio could not start: ${message}`, 'error');
 }
 
 let swReady = false;
@@ -366,18 +347,20 @@ function registerServiceWorker(): void {
   else window.addEventListener('load', register, { once: true });
 }
 
+/* ------------------------------------------------------------------ */
+/* Engine wiring                                                      */
+/* ------------------------------------------------------------------ */
+
 function enginePattern(): EnginePattern {
   return {
     meter: studio.meter,
     groove: studio.groove,
     bpm: studio.bpm,
-    accentMode: studio.accentMode,
-    density: studio.density,
     masterVolume: studio.masterVolume,
   };
 }
 
-let engine: JamEngine = new JamEngine(enginePattern(), studio.drone, { onStatus: onEngineStatus });
+const engine: JamEngine = new JamEngine(enginePattern(), studio.drone, { onStatus: onEngineStatus });
 
 function syncEnginePattern(): void {
   engine.setPattern(enginePattern());
@@ -387,25 +370,14 @@ function syncEngineDrone(): void {
   engine.setDrone({ ...studio.drone });
 }
 
-function notifyAudioError(error: unknown): void {
-  const now = Date.now();
-  if (now - lastAudioErrorAt < 900) return;
-  lastAudioErrorAt = now;
-  const message = error instanceof Error ? error.message : String(error);
-  showToast(`Audio could not start: ${message}`, 'error');
-}
-
 function requestUnlock(): Promise<void> {
   renderAudioStatus();
   return engine.unlock();
 }
 
 /* ------------------------------------------------------------------ */
-/* Selectors, groove info, and shape controls                         */
+/* Selectors and groove info                                          */
 /* ------------------------------------------------------------------ */
-
-/** Last non-polyrhythm meter + groove, restored when "No polyrhythm" is chosen. */
-let lastStraightSelection: { meter: Meter; groove: Groove } | null = null;
 
 function rememberStraightSelection(): void {
   if (!studio.meter.polyrhythm) {
@@ -413,9 +385,9 @@ function rememberStraightSelection(): void {
   }
 }
 
-/** Built-in meters offered in the meter picker (polyrhythm meters are handled by the Polyrhythm control). */
+/** Built-in meters offered as straight time signatures (polyrhythm meters live in the Polyrhythm panel). */
 function selectableBuiltinMeters(): Meter[] {
-  return BUILTIN_METERS.filter((item) => !item.polyrhythm);
+  return BUILTIN_METERS.filter((meter) => !meter.polyrhythm);
 }
 
 function builtinMeterForCurrent(): Meter | null {
@@ -424,75 +396,31 @@ function builtinMeterForCurrent(): Meter | null {
   return !wasMeterCustomised(studio.meter) ? candidate : null;
 }
 
+function meterSignature(meter: Meter): string {
+  return `${meter.stepsPerCycle / meter.subdivision}/${meter.beatUnit}`;
+}
+
 const METER_FAMILIES = ['Common time', 'Odd & compound', '16th-note riffs'] as const;
 type MeterFamily = (typeof METER_FAMILIES)[number];
 
 function meterFamily(meter: Meter): MeterFamily {
   if (meter.beatUnit === 16) return '16th-note riffs';
-  const signature = `${meter.stepsPerCycle / meter.subdivision}/${meter.beatUnit}`;
+  const signature = meterSignature(meter);
   if (signature === '4/4' || signature === '3/4' || signature === '2/4') return 'Common time';
   return 'Odd & compound';
-}
-
-function populateGroupedSelect(
-  select: HTMLSelectElement,
-  groups: Array<{ label: string; options: Array<{ value: string; label: string; disabled?: boolean }> }>,
-): void {
-  const fragment = document.createDocumentFragment();
-  for (const group of groups) {
-    if (group.options.length === 0) continue;
-    const optgroup = document.createElement('optgroup');
-    optgroup.label = group.label;
-    for (const option of group.options) {
-      const node = document.createElement('option');
-      node.value = option.value;
-      node.textContent = option.label;
-      if (option.disabled) node.disabled = true;
-      optgroup.appendChild(node);
-    }
-    fragment.appendChild(optgroup);
-  }
-  select.replaceChildren(fragment);
-}
-
-/** Enable/disable the ratio builder and explain the current Polyrhythm setting. */
-function syncRatioControls(): void {
-  const value = ratioSelect.value;
-  const isNone = value === 'none';
-  ratioBuild.disabled = isNone;
-  ratioBuild.setAttribute('aria-disabled', isNone ? 'true' : 'false');
-  customRatio.classList.toggle('is-muted', isNone);
-  if (isNone) {
-    ratioHint.textContent = 'No polyrhythm — straight meter and groove. Pick a ratio and press Build to switch.';
-    return;
-  }
-  const [a, b] = value.split(':').map(Number);
-  if (Number.isFinite(a) && Number.isFinite(b)) {
-    ratioA.value = String(a);
-    ratioB.value = String(b);
-  }
-  const active = studio.meter.polyrhythm;
-  const isActive = Boolean(active && `${active.a}:${active.b}` === value);
-  ratioHint.textContent = isActive
-    ? `${value} polyrhythm active — ${lcm(a, b)} pulses per cycle. Choose “No polyrhythm” to turn it off.`
-    : `${value} selected — press Build to load this cross-rhythm etude.`;
 }
 
 function syncPatternSelectors(): void {
   const meter = studio.meter;
   const builtinMeter = builtinMeterForCurrent();
-  const workingId = builtinMeter && BUILTIN_METERS.some((item) => item.id === builtinMeter.id) ? builtinMeter.id : '__working__';
-
+  const workingId = builtinMeter ? builtinMeter.id : '__working__';
   const selectable = selectableBuiltinMeters();
   const presetGroups: Array<{ label: string; options: Array<{ value: string; label: string }> }> = METER_FAMILIES.map((family) => ({
     label: family,
-    options: selectable.filter((item) => meterFamily(item) === family).map((item) => ({
-      value: item.id,
-      label: item.name,
-    })),
+    options: selectable.filter((item) => meterFamily(item) === family).map((item) => ({ value: item.id, label: item.name })),
   }));
   if (workingId === '__working__') {
-    presetGroups.push({ label: 'Current / custom', options: [{ value: '__working__', label: `Working meter · ${meter.name}` }] });
+    presetGroups.push({ label: 'Current', options: [{ value: '__working__', label: `Working meter · ${meter.name}` }] });
   }
   populateGroupedSelect(presetSelect, presetGroups);
   presetSelect.value = workingId;
@@ -502,23 +430,17 @@ function syncPatternSelectors(): void {
   const grooveIsBuiltinId = builtinGrooves.some((item) => item.id === currentGroove.id);
   const grooveOptions: Array<{ value: string; label: string }> = [];
   if (!grooveIsBuiltinId) {
-    grooveOptions.push({
-      value: '__working__',
-      label: `${currentGroove.name}${isGrooveEdited(currentGroove) ? ' · edited' : ''}`,
-    });
+    grooveOptions.push({ value: '__working__', label: `${currentGroove.name}${isGrooveEdited(currentGroove) ? ' · edited' : ''}` });
   }
   for (const item of builtinGrooves) {
     const isCurrent = item.id === currentGroove.id;
     const edited = isCurrent && isGrooveEdited(currentGroove);
-    grooveOptions.push({
-      value: item.id,
-      label: `${isCurrent ? currentGroove.name : item.name}${edited ? ' · edited' : ''}`,
-    });
+    grooveOptions.push({ value: item.id, label: `${isCurrent ? currentGroove.name : item.name}${edited ? ' · edited' : ''}` });
   }
   populateSelect(grooveSelect, grooveOptions);
   grooveSelect.value = grooveIsBuiltinId ? currentGroove.id : '__working__';
 
-  // Polyrhythm: explicit "No polyrhythm" setting (default) plus curated ratios + any custom ratio.
+  // Polyrhythm setting: explicit "No polyrhythm" default plus curated ratios and the active custom ratio.
   const ratioOptions: Array<{ value: string; label: string }> = [
     { value: 'none', label: 'No polyrhythm' },
     ...RATIO_OPTIONS.map((option) => ({ value: `${option.a}:${option.b}`, label: option.label })),
@@ -526,58 +448,61 @@ function syncPatternSelectors(): void {
   if (meter.polyrhythm) {
     const key = `${meter.polyrhythm.a}:${meter.polyrhythm.b}`;
     if (!RATIO_OPTIONS.some((option) => `${option.a}:${option.b}` === key)) {
-      ratioOptions.push({
-        value: key,
-        label: `${key} · custom · ${lcm(meter.polyrhythm.a, meter.polyrhythm.b)} pulses`,
-      });
+      ratioOptions.push({ value: key, label: `${key} · ${lcm(meter.polyrhythm.a, meter.polyrhythm.b)} steps` });
     }
-    populateSelect(ratioSelect, ratioOptions);
-    ratioSelect.value = key;
     ratioA.value = String(meter.polyrhythm.a);
     ratioB.value = String(meter.polyrhythm.b);
-  } else {
-    populateSelect(ratioSelect, ratioOptions);
-    ratioSelect.value = 'none';
   }
-  syncRatioControls();
+  populateSelect(ratioSelect, ratioOptions);
+  ratioSelect.value = meter.polyrhythm ? `${meter.polyrhythm.a}:${meter.polyrhythm.b}` : 'none';
+  syncPolyControls();
 }
 
-function pulseNoteName(beatUnit: BeatUnit): string {
-  return beatUnit === 4 ? 'quarter' : beatUnit === 8 ? 'eighth' : 'sixteenth';
+function syncPolyControls(): void {
+  const value = ratioSelect.value;
+  const isNone = value === 'none';
+  const active = studio.meter.polyrhythm;
+  ratioBuild.disabled = isNone;
+  customRatio.classList.toggle('is-muted', isNone);
+  polyBadge.textContent = active ? `${active.a}:${active.b}` : 'Off';
+  polyBadge.classList.toggle('is-on', Boolean(active));
+  if (isNone) {
+    ratioHint.textContent = 'No polyrhythm — straight time signatures only. Pick a ratio and press Build to switch.';
+    return;
+  }
+  const [a, b] = value.split(':').map(Number);
+  if (Number.isFinite(a) && Number.isFinite(b)) {
+    ratioA.value = String(a);
+    ratioB.value = String(b);
+  }
+  const isActive = Boolean(active && `${active.a}:${active.b}` === value);
+  ratioHint.textContent = isActive
+    ? `${value} polyrhythm active — ${lcm(a, b)} steps per cycle. Pick “No polyrhythm” to turn it off.`
+    : `${value} selected — press Build to load this polyrhythm.`;
 }
 
 function describeGrouping(meter: Meter): string {
   if (meter.polyrhythm) {
-    return `${meter.stepsPerCycle} sixteenth cells = ${meter.polyrhythm.a} pulses against ${meter.polyrhythm.b}`;
+    return `${meter.stepsPerCycle} steps = ${meter.polyrhythm.a} pulses against ${meter.polyrhythm.b} (coincidences on steps ${meter.polyrhythm.apexSteps.map((step) => step + 1).join(', ')})`;
   }
   const pulseCounts = meter.groups.map((group) => group / meter.subdivision);
-  const pulseWords = pulseCounts.every((count) => Number.isInteger(count))
-    ? ` = ${pulseCounts.join(' + ')} ${pulseNoteName(meter.beatUnit)}-note pulse${pulseCounts.reduce((sum, count) => sum + count, 0) === 1 ? '' : 's'}`
-    : '';
-  return `${meter.groups.join(' + ')} sixteenth cells${pulseWords}`;
+  const note = meter.beatUnit === 4 ? 'quarter' : meter.beatUnit === 8 ? 'eighth' : 'sixteenth';
+  return `${meter.groups.join(' + ')} sixteenth cells = ${pulseCounts.join(' + ')} ${note}-note pulses`;
 }
 
 function renderGrooveInfo(): void {
   const meter = studio.meter;
   const groove = studio.groove;
+  const totalSteps = grooveLength(groove);
   const tick = stepTicks(meter);
-  const beats = cycleQuarterBeats(meter);
-  const seconds = cycleDurationSeconds(meter, studio.bpm);
-  const ghostCount = groove.hitsByStep.reduce(
-    (total, hits) => total + hits.filter((hit) => hit.accent === 'ghost').length,
-    0,
-  );
+  const beats = cycleQuarterBeats(meter, totalSteps);
+  const seconds = cycleDurationSeconds(meter, studio.bpm, totalSteps);
   const edited = isGrooveEdited(groove);
   const badges: string[] = [];
   badges.push(`<span class="badge">${escapeHtml(groove.style || 'Groove')}</span>`);
-  badges.push(`<span class="badge">${groove.bpmRange[0]}–${groove.bpmRange[1]} BPM</span>`);
-  badges.push(`<span class="badge badge-teal">${escapeHtml(meter.metricLabel)}</span>`);
-  badges.push(`<span class="badge">${tick} ticks/step · ${PPQN} PPQN</span>`);
+  badges.push(`<span class="badge badge-teal">${escapeHtml(groove.name.includes(meter.metricLabel) ? groove.name : meter.metricLabel)}</span>`);
+  badges.push(`<span class="badge">${groove.bars}-bar phrase · ${totalSteps} steps</span>`);
   if (edited) badges.push('<span class="badge badge-edited">edited</span>');
-
-  const groupingLine = describeGrouping(meter);
-  const layerLine = meter.polyrhythm ? '' : `<li><span>Pulse grouping</span> <strong>${escapeHtml(meter.metricLabel)}</strong> · ${escapeHtml(groupingLine)}</li>`;
-
   grooveInfo.innerHTML = `
     <div>
       <div class="groove-badges">${badges.join('')}</div>
@@ -586,122 +511,17 @@ function renderGrooveInfo(): void {
       <p class="groove-counting"><strong>Counting</strong>${escapeHtml(groove.counting)}</p>
     </div>
     <ul class="groove-meta-list">
-      <li><span>Grid</span> <strong>${meter.stepsPerCycle} steps</strong> · ${meter.subdivision} cell${meter.subdivision === 1 ? '' : 's'}/pulse · ${meter.beatUnit === 4 ? 'quarter' : meter.beatUnit === 8 ? 'eighth' : 'sixteenth'}-note pulse</li>
-      ${layerLine}
-      <li><span>Cycle</span> <strong>${meter.stepsPerCycle} × ${tick} = ${meter.stepsPerCycle * tick} ticks</strong> · ${formatNumber(beats)} quarter beats · ${seconds.toFixed(2)} s at ${studio.bpm} BPM</li>
-      <li><span>Lanes</span> <strong>${escapeHtml(groove.lanes.map((lane) => LANE_INFO[lane].label).join(' + '))}</strong></li>
-      <li><span>Ghost / fill cells</span> <strong>${ghostCount === 0 ? 'none' : `${ghostCount} · ${studio.density}% lets about ${Math.round((ghostCount * studio.density) / 100)} through`}</strong></li>
-      <li><span>Timing</span> <strong>${effectiveSwingTicks(meter, groove) === 0 ? 'straight' : `${effectiveSwingTicks(meter, groove)}-tick 16th swing`}</strong> · one cycle per bar</li>
+      <li><span>Grouping</span> <strong>${escapeHtml(meter.metricLabel)}</strong> · ${escapeHtml(describeGrouping(meter))}</li>
+      <li><span>Grid</span> <strong>${totalSteps} steps</strong> · ${groove.bars} × ${meter.stepsPerCycle} · ${meter.subdivision} cell${meter.subdivision === 1 ? '' : 's'}/pulse · ${tick} ticks/step (${PPQN} PPQN)</li>
+      <li><span>Phrase length</span> <strong>${formatNumber(beats)} quarter beats</strong> · ${seconds.toFixed(2)} s at ${studio.bpm} BPM</li>
+      <li><span>Voices</span> <strong>${escapeHtml(groove.lanes.map((lane) => LANE_INFO[lane].label).join(' + '))}</strong></li>
     </ul>
   `;
-}
-
-function renderShapeControls(): void {
-  const meter = studio.meter;
-  const groove = studio.groove;
-  const ghostCount = groove.hitsByStep.reduce(
-    (total, hits) => total + hits.filter((hit) => hit.accent === 'ghost').length,
-    0,
-  );
-  const activeGhosts = (() => {
-    let total = 0;
-    for (let step = 0; step < meter.stepsPerCycle; step += 1) {
-      const hits = resolveHitsForStep(meter, groove, step, studio.accentMode, studio.density);
-      total += hits.filter((hit) => hit.isFill && hit.included).length;
-    }
-    return total;
-  })();
-
-  accentModeEl.querySelectorAll<HTMLButtonElement>('button[data-mode]').forEach((button) => {
-    const isActive = button.dataset.mode === studio.accentMode;
-    button.classList.toggle('is-active', isActive);
-    button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-  });
-  accentModeHint.textContent = MODE_HINTS[studio.accentMode];
-
-  densitySlider.disabled = ghostCount === 0;
-  densitySlider.value = String(clamp(studio.density, 0, 100));
-  densityOutput.textContent = `${Math.round(studio.density)}%`;
-  densityHint.textContent =
-    ghostCount === 0
-      ? 'No ghost/fill cells in this groove — add a ghost cell to use density.'
-      : `${ghostCount} ghost cell${ghostCount === 1 ? '' : 's'} authored · ${activeGhosts} playing at ${Math.round(studio.density)}%. Core groove hits never drop.`;
-
-  const tp = stepTicks(meter);
-  if (tp === 6) {
-    const ticks = effectiveSwingTicks(meter, groove);
-    const percent = 50 + (ticks / (2 * tp)) * 100;
-    swingSlider.disabled = false;
-    swingSlider.value = String(ticks);
-    swingOutput.textContent = `${percent.toFixed(1)}%`;
-    swingHint.textContent =
-      ticks === 0
-        ? 'Straight 16ths. 1 tick = 58.3%, 2 ticks = 66.7% swing on odd 16th steps.'
-        : `Odd 16th steps delayed by ${ticks} tick${ticks === 1 ? '' : 's'} → ${percent.toFixed(1)}% swing. Applies to audio and MIDI.`;
-  } else {
-    swingSlider.disabled = true;
-    swingSlider.value = '0';
-    swingOutput.textContent = 'n/a';
-    swingHint.textContent = `Swing needs a 6-tick (16th) grid; this meter has ${tp} ticks per step.`;
-  }
-
-  // Reset is useful only when the working groove differs from its authored/starting pattern.
-  resetGrooveBtn.disabled = !isGrooveEdited(groove) && Boolean(getBuiltinGroove(groove.id));
-  renderDroneReadout();
-}
-
-function renderDroneReadout(): void {
-  const root = studio.drone.rootHz;
-  const fifth = root * 1.5;
-  const cycle = cycleDurationSeconds(studio.meter, studio.bpm);
-  const lfo = 1 / Math.max(0.25, cycle);
-  const state = studio.drone.enabled ? 'on' : 'off';
-  droneReadout.textContent = `Drone ${state} · Root ${root.toFixed(1)} Hz · Fifth ${fifth.toFixed(1)} Hz · LFO ${lfo.toFixed(2)} Hz (${cycle.toFixed(2)} s cycle) · HPF 120 Hz`;
-}
-
-function renderLegend(): void {
-  const fragment = document.createDocumentFragment();
-  for (const accent of ACCENTS) {
-    const spec = ARTICULATIONS[accent];
-    const chip = document.createElement('span');
-    chip.className = 'legend-chip';
-    chip.dataset.accent = accent;
-    chip.title = `${spec.label}: ${spec.description}`;
-    const glyph = document.createElement('span');
-    glyph.className = 'legend-glyph';
-    glyph.textContent = spec.glyph;
-    glyph.setAttribute('aria-hidden', 'true');
-    const text = document.createElement('span');
-    text.textContent = spec.label;
-    chip.append(glyph, text);
-    fragment.appendChild(chip);
-  }
-  accentLegend.replaceChildren(fragment);
-}
-
-function renderAddLaneOptions(): void {
-  const missing = LANE_ORDER.filter((lane) => !studio.groove.lanes.includes(lane));
-  const previous = addLaneSelect.value;
-  if (missing.length === 0) {
-    populateSelect(addLaneSelect, [{ value: '', label: 'All lanes shown' }]);
-    addLaneSelect.disabled = true;
-    addLaneBtn.disabled = true;
-    return;
-  }
-  addLaneSelect.disabled = false;
-  addLaneBtn.disabled = false;
-  populateSelect(
-    addLaneSelect,
-    missing.map((lane) => ({
-      value: lane,
-      label: `${LANE_INFO[lane].label} · ${LANE_INFO[lane].defaultVariant}`,
-    })),
-  );
-  if (missing.includes(previous as LaneId)) addLaneSelect.value = previous;
+  resetGrooveBtn.disabled = Boolean(getBuiltinGroove(groove.id)) && !edited;
 }
 
 /* ------------------------------------------------------------------ */
-/* Grid rendering and cell editing                                    */
+/* Grid rendering and editing                                         */
 /* ------------------------------------------------------------------ */
 
 let currentPlayheadStep = -1;
@@ -709,18 +529,33 @@ let highlightedEls: HTMLElement[] = [];
 let stepElements: HTMLElement[][] = [];
 
 function cellSizeForSteps(steps: number): number {
-  if (steps <= 12) return 52;
-  if (steps <= 14) return 46;
-  if (steps <= 16) return 42;
+  if (steps <= 12) return 46;
+  if (steps <= 16) return 40;
   if (steps <= 20) return 34;
-  if (steps <= 28) return 26;
-  return 22;
+  if (steps <= 24) return 28;
+  if (steps <= 32) return 22;
+  if (steps <= 40) return 19;
+  if (steps <= 52) return 17;
+  return 15;
+}
+
+function levelFor(velocity: number): 'ghost' | 'soft' | 'normal' | 'accent' {
+  if (velocity < 0.5) return 'ghost';
+  if (velocity < 0.7) return 'soft';
+  if (velocity < 0.9) return 'normal';
+  return 'accent';
+}
+
+function stepTitle(barLen: number, step: number): string {
+  return `Bar ${Math.floor(step / barLen) + 1} · Step ${(step % barLen) + 1}`;
 }
 
 function renderGrid(): void {
   const meter = studio.meter;
   const groove = studio.groove;
-  const steps = meter.stepsPerCycle;
+  const steps = grooveLength(groove);
+  const barLen = meter.stepsPerCycle;
+  const bars = groove.bars;
   laneGrid.replaceChildren();
   stepElements = Array.from({ length: steps }, () => []);
 
@@ -729,166 +564,116 @@ function renderGrid(): void {
     stepElements[step]?.push(element);
     laneGrid.appendChild(element);
   };
-  const addRowLabel = (text: string, options: { head?: boolean; metric?: boolean } = {}): void => {
+  const rowLabel = (text: string): void => {
     const label = document.createElement('div');
-    label.className = `lane-label${options.head ? ' is-row-head' : ''}${options.metric ? ' is-metric' : ''}`;
+    label.className = 'lane-label is-row-head';
     label.textContent = text;
     laneGrid.appendChild(label);
   };
 
-  const markers = groove.markersByStep;
-  const hasMarkers = Array.isArray(markers) && markers.some((marker) => marker !== null && marker !== '');
-  if (hasMarkers) {
-    addRowLabel('Markers', { head: true });
-    for (let step = 0; step < steps; step += 1) {
-      const marker = markers?.[step] ?? null;
-      const cell = document.createElement('div');
-      cell.className = `marker-cell${marker ? ' is-marked' : ''}`;
-      cell.textContent = marker ?? '';
-      if (marker) cell.title = marker;
-      register(step, cell);
-    }
-  }
-
-  const labels = groove.labelsByStep;
-  const hasLabels = Array.isArray(labels) && labels.some((label) => label !== null && label !== '');
-  if (hasLabels) {
-    addRowLabel('Labels', { head: true });
-    for (let step = 0; step < steps; step += 1) {
-      const label = labels?.[step] ?? null;
-      const cell = document.createElement('div');
-      cell.className = `label-cell${label ? '' : ' is-empty'}`;
-      cell.textContent = label ?? '·';
-      if (label) cell.title = label;
-      register(step, cell);
-    }
-  }
-
-  addRowLabel('Grouping', { head: true });
-  meter.groups.forEach((group, index) => {
+  // Bars
+  rowLabel('Bars');
+  for (let bar = 0; bar < bars; bar += 1) {
     const block = document.createElement('div');
-    block.className = 'group-block';
-    block.style.gridColumn = `span ${group}`;
-    const pulses = group / meter.subdivision;
-    const label = meter.groupLabels?.[index] ?? (Number.isInteger(pulses) ? String(pulses) : `${group}st`);
-    block.textContent = label;
-    block.title = `Group ${index + 1}: ${group} step${group === 1 ? '' : 's'}${Number.isInteger(pulses) ? ` = ${pulses} pulse${pulses === 1 ? '' : 's'}` : ''}`;
+    block.className = 'bar-block';
+    block.style.gridColumn = `span ${barLen}`;
+    block.textContent = bars > 1 ? `Bar ${bar + 1}` : 'Bar 1';
     laneGrid.appendChild(block);
-  });
+  }
 
-  addRowLabel('Steps', { head: true });
-  const poly = meter.polyrhythm;
+  // Grouping blocks repeated for every bar
+  rowLabel('Grouping');
+  for (const layout of barGroupLayout(meter, bars)) {
+    layout.groups.forEach((group, index) => {
+      const block = document.createElement('div');
+      block.className = `group-block${index === 0 ? ' is-group-start' : ''}`;
+      block.style.gridColumn = `span ${group}`;
+      block.textContent = layout.labels[index];
+      const pulses = group / meter.subdivision;
+      block.title = `Bar ${layout.bar} · group ${index + 1}: ${group} steps${Number.isInteger(pulses) ? ` (${pulses} pulse${pulses === 1 ? '' : 's'})` : ''}`;
+      laneGrid.appendChild(block);
+    });
+  }
+
+  // Steps
+  rowLabel('Steps');
   for (let step = 0; step < steps; step += 1) {
+    const local = step % barLen;
     const head = document.createElement('div');
     head.className = 'step-head';
-    const isPulseStart = step % meter.subdivision === 0;
+    if (local === 0) head.classList.add('is-bar-start');
+    const isPulseStart = local % meter.subdivision === 0;
     if (isPulseStart) head.classList.add('is-pulse-start');
-    const isApex = meter.accentsByStep[step] === 'apex' || Boolean(poly && poly.apexSteps.includes(step));
-    if (isApex) head.classList.add('is-apex');
     const number = document.createElement('span');
-    number.textContent = String(step + 1);
+    number.textContent = String(local + 1);
     head.appendChild(number);
-    const pulseNumber = Math.floor(step / meter.subdivision) + 1;
+    const pulseNumber = Math.floor(local / meter.subdivision) + 1;
     if (isPulseStart) {
       const small = document.createElement('small');
       small.textContent = `p${pulseNumber}`;
       head.appendChild(small);
     }
-    head.title = `Step ${step + 1}${isPulseStart ? ` · pulse ${pulseNumber}` : ''}${isApex ? ' · apex' : ''}`;
+    head.title = `${stepTitle(barLen, step)}${isPulseStart ? ` · pulse ${pulseNumber}` : ''}`;
     register(step, head);
   }
 
-  // Accent lanes (one row per instrument lane)
+  // Instrument lanes
   for (const lane of groove.lanes) {
     const label = document.createElement('div');
     label.className = 'lane-label';
     const laneName = document.createElement('span');
     laneName.textContent = LANE_INFO[lane].label;
     const small = document.createElement('small');
-    small.textContent = LANE_SUBTITLES[lane];
+    small.textContent = LANE_INFO[lane].hint;
     label.append(laneName, small);
     laneGrid.appendChild(label);
 
     for (let step = 0; step < steps; step += 1) {
-      const hits = groove.hitsByStep[step] ?? [];
-      const hit = hits.find((candidate) => candidate.lane === lane) ?? null;
-      const resolved = hit
-        ? resolveHitsForStep(meter, groove, step, studio.accentMode, studio.density).find(
-            (candidate) => candidate.lane === lane,
-          ) ?? null
-        : null;
-
+      const local = step % barLen;
+      const hit = groove.hitsByStep[step].find((candidate) => candidate.lane === lane) ?? null;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'cell';
       button.dataset.step = String(step);
       button.dataset.lane = lane;
+      if (local === 0) button.classList.add('is-bar-start');
 
       const glyph = document.createElement('span');
       glyph.className = 'cell-glyph';
       glyph.setAttribute('aria-hidden', 'true');
-      glyph.textContent = hit ? ARTICULATIONS[hit.accent].glyph : '+';
-      button.appendChild(glyph);
-
-      const laneLabel = LANE_INFO[lane].label;
-      const accentText = hit ? `${ACCENT_LABELS[hit.accent]} accent` : 'empty';
-      button.setAttribute(
-        'aria-label',
-        `Step ${step + 1}, ${laneLabel}: ${accentText}. Click to cycle accent, Shift-click to clear.`,
-      );
-
-      if (!hit) {
+      if (hit) {
+        const labelText = VOICE_INFO[hit.voice].label;
+        button.classList.add('is-hit');
+        button.dataset.level = levelFor(hit.velocity);
+        glyph.textContent = VOICE_INFO[hit.voice].glyph;
+        button.setAttribute('aria-label', `${stepTitle(barLen, step)}, ${LANE_INFO[lane].label}: ${labelText}, velocity ${hit.velocity.toFixed(2)}. Click to remove.`);
+        button.title = `${stepTitle(barLen, step)} · ${labelText} · velocity ${hit.velocity.toFixed(2)} · click to remove`;
+      } else {
+        const defaultVoice = VOICE_INFO[LANE_INFO[lane].defaultVoice].label;
         button.classList.add('is-empty');
-        button.title = `Step ${step + 1} · ${laneLabel} · empty. Click to add a downbeat hit.`;
-      } else if (resolved) {
-        button.dataset.accent = hit.accent;
-        const gated = resolved.isFill && !resolved.included;
-        if (gated) button.classList.add('is-gated');
-        const detail: string[] = [
-          `Step ${step + 1} · ${laneLabel}`,
-          `Stored accent: ${ACCENT_LABELS[hit.accent]} (${ARTICULATIONS[hit.accent].soundLabel})`,
-          `Sounds as: ${resolved.articulation === 'neutral' ? 'neutral (flat)' : ACCENT_LABELS[resolved.articulation]} in ${MODE_LABELS[studio.accentMode]} mode`,
-        ];
-        if (hit.label) detail.push(`Label: ${hit.label}`);
-        detail.push(`Sample: ${SAMPLE_LABEL(hit.variant)}`);
-        if (gated) detail.push(`Gated by density until ${resolved.fillRank}%`);
-        detail.push('Click: next accent · Shift-click: clear');
-        button.title = detail.join('\n');
+        glyph.textContent = '+';
+        button.setAttribute('aria-label', `${stepTitle(barLen, step)}, ${LANE_INFO[lane].label}: empty. Click to add ${defaultVoice}.`);
+        button.title = `${stepTitle(barLen, step)} · ${LANE_INFO[lane].label}: empty · click to add ${defaultVoice}`;
       }
-
-      button.addEventListener('click', (event) => {
-        handleCellEdit(step, lane, event.shiftKey || event.altKey);
-      });
+      button.appendChild(glyph);
+      button.addEventListener('click', (event) => toggleCell(step, lane, event.shiftKey || event.altKey));
       button.addEventListener('contextmenu', (event) => {
         event.preventDefault();
-        handleCellEdit(step, lane, true);
+        toggleCell(step, lane, true);
       });
       button.addEventListener('keydown', (event) => {
         if (event.key === 'Delete' || event.key === 'Backspace') {
           event.preventDefault();
-          handleCellEdit(step, lane, true);
+          toggleCell(step, lane, true);
         }
       });
       register(step, button);
     }
   }
 
-  // Read-only metric accent strip, driven by meter.accentsByStep
-  addRowLabel('Metric accents', { head: true, metric: true });
-  for (let step = 0; step < steps; step += 1) {
-    const accent = meter.accentsByStep[step] ?? 'ghost';
-    const cell = document.createElement('div');
-    cell.className = 'metric-cell';
-    cell.dataset.accent = accent;
-    cell.textContent = ARTICULATIONS[accent].glyph;
-    cell.title = `Metric accent map (read-only): ${ACCENT_LABELS[accent]} — ${ARTICULATIONS[accent].description}`;
-    register(step, cell);
-  }
-
   const cellSize = cellSizeForSteps(steps);
   laneGrid.style.setProperty('--steps', String(steps));
   laneGrid.style.setProperty('--cell-size', `${cellSize}px`);
-  laneGrid.style.setProperty('--cell-h', steps > 20 ? '34px' : '38px');
 
   highlightedEls = [];
   if (engine.transportState === 'playing' && currentPlayheadStep >= 0 && currentPlayheadStep < steps) {
@@ -897,40 +682,47 @@ function renderGrid(): void {
   }
 }
 
-function SAMPLE_LABEL(variantId: string): string {
-  return variantId.replace(/([a-z])([A-Z])/g, '$1 $2');
-}
-
-function handleCellEdit(step: number, lane: LaneId, clear: boolean): void {
+function toggleCell(step: number, lane: LaneId, clearOnly: boolean): void {
   const groove = studio.groove;
   const hits = groove.hitsByStep[step];
   if (!hits) return;
   const index = hits.findIndex((hit) => hit.lane === lane);
-  if (clear) {
-    if (index < 0) return;
+  if (index >= 0) {
     hits.splice(index, 1);
-  } else if (index >= 0) {
-    const next = nextCellAccent(hits[index].accent);
-    if (next === null) hits.splice(index, 1);
-    else hits[index].accent = next;
-  } else {
+  } else if (!clearOnly) {
     if (!groove.lanes.includes(lane)) {
       groove.lanes = [...groove.lanes, lane].sort((left, right) => LANE_ORDER.indexOf(left) - LANE_ORDER.indexOf(right));
     }
-    const added: GrooveHit = { lane, accent: 'downbeat', variant: LANE_INFO[lane].defaultVariant };
+    const added: GrooveHit = { lane, voice: LANE_INFO[lane].defaultVoice, velocity: VELOCITY.normal };
     hits.push(added);
+    hits.sort((left, right) => LANE_ORDER.indexOf(left.lane) - LANE_ORDER.indexOf(right.lane));
+  } else {
+    return;
   }
-  hits.sort((left, right) => LANE_ORDER.indexOf(left.lane) - LANE_ORDER.indexOf(right.lane));
-  if (groove.labelsByStep && groove.labelsByStep[step]) groove.labelsByStep[step] = null;
   syncEnginePattern();
   refreshPatternVisuals({ selects: true, syncEditor: false });
   scheduleSave();
   window.requestAnimationFrame(() => {
-    const nextCell = laneGrid.querySelector<HTMLButtonElement>(
-      `button.cell[data-step="${step}"][data-lane="${lane}"]`,
-    );
-    nextCell?.focus({ preventScroll: true });
+    laneGrid.querySelector<HTMLButtonElement>(`button.cell[data-step="${step}"][data-lane="${lane}"]`)?.focus({ preventScroll: true });
   });
+}
+
+function renderAddLaneOptions(): void {
+  const missing = LANE_ORDER.filter((lane) => !studio.groove.lanes.includes(lane));
+  if (missing.length === 0) {
+    populateSelect(addLaneSelect, [{ value: '', label: 'All lanes shown' }]);
+    addLaneSelect.disabled = true;
+    addLaneBtn.disabled = true;
+    return;
+  }
+  addLaneSelect.disabled = false;
+  addLaneBtn.disabled = false;
+  const previous = addLaneSelect.value;
+  populateSelect(
+    addLaneSelect,
+    missing.map((lane) => ({ value: lane, label: `${LANE_INFO[lane].label} · ${VOICE_INFO[LANE_INFO[lane].defaultVoice].label}` })),
+  );
+  if (missing.includes(previous as LaneId)) addLaneSelect.value = previous;
 }
 
 function clearPlayheadHighlight(): void {
@@ -942,9 +734,7 @@ function clearPlayheadHighlight(): void {
 function resetPlayheadTracking(): void {
   clearPlayheadHighlight();
   lastStepEventTime = 0;
-  if (engine.transportState !== 'playing') {
-    cycleProgressFill.style.transform = 'scaleX(0)';
-  }
+  if (engine.transportState !== 'playing') cycleProgressFill.style.transform = 'scaleX(0)';
 }
 
 function applyPlayheadHighlight(step: number): void {
@@ -960,21 +750,19 @@ function applyPlayheadHighlight(step: number): void {
 function refreshPatternVisuals(options: { selects: boolean; syncEditor: boolean }): void {
   if (options.selects) syncPatternSelectors();
   renderGrooveInfo();
-  renderShapeControls();
-  renderAddLaneOptions();
   renderGrid();
+  renderAddLaneOptions();
   if (options.syncEditor) syncMeterEditorFromMeter();
 }
 
 function syncAllFromState(): void {
   refreshPatternVisuals({ selects: true, syncEditor: true });
-  renderLegend();
   syncDroneControls();
   syncTransportControls();
   renderIdleTransportReadout();
 }
 
-/** Used after meter / ratio / preset changes that can alter the grid shape. */
+/** Used after meter / groove / polyrhythm changes that can alter the grid shape or length. */
 function applyStructuralStudioChange(options: { syncEditor: boolean }): void {
   syncEnginePattern();
   resetPlayheadTracking();
@@ -985,19 +773,13 @@ function applyStructuralStudioChange(options: { syncEditor: boolean }): void {
 }
 
 /* ------------------------------------------------------------------ */
-/* Presets, grooves, ratios                                           */
+/* Presets, grooves, polyrhythm                                       */
 /* ------------------------------------------------------------------ */
 
-/**
- * Load a meter + groove pair. `nominal` uses the groove's authored tempo (meter
- * changes and polyrhythm builds); `preserve` keeps the current tempo when it
- * fits the new groove's regulated range, otherwise clamps it into range.
- */
-function loadMeterAndGroove(meter: Meter, groove: Groove, tempoMode: 'nominal' | 'preserve'): void {
+/** Load a meter + groove pair. Tempo is global and is never touched here. */
+function loadMeterAndGroove(meter: Meter, groove: Groove): void {
   studio.meter = meter;
   studio.groove = groove;
-  studio.bpm = clampBpmToGroove(tempoMode === 'nominal' ? groove.bpm : studio.bpm, groove);
-  studio.density = groove.density;
   applyStructuralStudioChange({ syncEditor: true });
   rememberStraightSelection();
 }
@@ -1005,12 +787,14 @@ function loadMeterAndGroove(meter: Meter, groove: Groove, tempoMode: 'nominal' |
 /** The "No polyrhythm" setting: leave a polyrhythm etude and restore the last straight groove. */
 function turnOffPolyrhythm(): void {
   if (!studio.meter.polyrhythm) {
-    syncRatioControls();
+    syncPolyControls();
     return;
   }
-  const meter = cloneMeter(lastStraightSelection?.meter ?? getBuiltinMeter('meter-44') ?? BUILTIN_METERS[0]);
-  const groove = cloneGroove(lastStraightSelection?.groove ?? getBuiltinGroove('fusion-44-pocket') ?? BUILTIN_GROOVES[0]);
-  loadMeterAndGroove(meter, groove, 'preserve');
+  const fallbackMeter = getBuiltinMeter('meter-44') ?? BUILTIN_METERS[0];
+  const fallbackGroove = getBuiltinGroove('fusion-44-pocket') ?? BUILTIN_GROOVES[0];
+  const meter = cloneMeter(lastStraightSelection?.meter ?? fallbackMeter);
+  const groove = cloneGroove(lastStraightSelection?.groove ?? fallbackGroove);
+  loadMeterAndGroove(meter, groove);
   showToast(`No polyrhythm — back to ${meter.name} · ${groove.name}.`, 'success');
 }
 
@@ -1023,16 +807,16 @@ function buildRatio(a: number, b: number): void {
     const meter = getBuiltinMeter('meter-poly-34');
     const groove = getBuiltinGroove('poly-34-pocket');
     if (meter && groove) {
-      loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove), 'nominal');
-      showToast('Built 3:4 polyrhythm — 12 pulses per cycle, apex at step 1.', 'success');
+      loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove));
+      showToast('Built 3:4 polyrhythm — 12 steps per bar, two-bar phrase.', 'success');
       return;
     }
   }
   try {
     const meter = makePolyrhythmMeter(a, b);
     const groove = makePolyrhythmGroove(meter);
-    loadMeterAndGroove(meter, groove, 'nominal');
-    showToast(`Built ${a}:${b} polyrhythm — ${lcm(a, b)} pulses per cycle, ${meter.polyrhythm?.apexSteps.length ?? 1} apex point${(meter.polyrhythm?.apexSteps.length ?? 1) === 1 ? '' : 's'}.`, 'success');
+    loadMeterAndGroove(meter, groove);
+    showToast(`Built ${a}:${b} polyrhythm — ${lcm(a, b)} steps per cycle.`, 'success');
   } catch (error) {
     showToast(error instanceof Error ? error.message : 'Could not build that ratio.', 'error');
   }
@@ -1054,12 +838,9 @@ function resetCurrentGroove(): void {
   }
   if (!fresh) return;
   studio.groove = cloneGroove(fresh);
-  studio.bpm = clampBpmToGroove(studio.bpm, studio.groove);
-  studio.density = studio.groove.density;
   syncEnginePattern();
   refreshPatternVisuals({ selects: true, syncEditor: false });
-  syncTransportControls();
-  renderShapeControls();
+  renderIdleTransportReadout();
   rememberStraightSelection();
   scheduleSave();
   showToast('Groove reset to its authored pattern.', 'success');
@@ -1073,10 +854,7 @@ function setSubdivisionOptions(beatUnit: BeatUnit, desired: number | null): void
   const options = SUBDIVISION_OPTIONS[beatUnit] ?? SUBDIVISION_OPTIONS[4];
   const fallback = beatUnit === 4 ? 4 : beatUnit === 8 ? 2 : 1;
   const selected = desired !== null && options.includes(desired) ? desired : options.includes(fallback) ? fallback : options[0];
-  populateSelect(
-    editorSubdivision,
-    options.map((value) => ({ value: String(value), label: String(value) })),
-  );
+  populateSelect(editorSubdivision, options.map((value) => ({ value: String(value), label: String(value) })));
   editorSubdivision.value = String(selected);
 }
 
@@ -1102,9 +880,10 @@ function updateEditorPreview(): void {
   const ticks = stepTicks(meter);
   const beats = cycleQuarterBeats(meter);
   const pulses = meter.groups.map((group) => group / meter.subdivision);
+  const pulseName = meter.beatUnit === 4 ? 'quarter' : meter.beatUnit === 8 ? 'eighth' : 'sixteenth';
   editorPreview.classList.remove('is-error');
   editorPreview.classList.add('is-ok');
-  editorPreview.textContent = `Ready · stepsPerCycle = ${meter.stepsPerCycle} · groups = [${meter.groups.join(', ')}] (sum ${meter.stepsPerCycle}) · pulse grouping ${pulses.join('+')} · ${meter.beatUnit}-note pulse · ${ticks} ticks/step · cycle ${meter.stepsPerCycle * ticks} ticks = ${formatNumber(beats)} quarter beats.`;
+  editorPreview.textContent = `Ready · ${meter.stepsPerCycle} steps per bar · groups = [${meter.groups.join(', ')}] · pulse grouping ${pulses.join('+')} · ${pulseName}-note pulses · ${ticks} ticks/step · ${formatNumber(beats)} quarter beats per bar.`;
   editorApply.disabled = false;
 }
 
@@ -1121,6 +900,15 @@ function syncMeterEditorFromMeter(): void {
 /* Drone & transport controls                                         */
 /* ------------------------------------------------------------------ */
 
+function renderDroneReadout(): void {
+  const root = studio.drone.rootHz;
+  const fifth = root * 1.5;
+  const totalSteps = grooveLength(studio.groove);
+  const cycle = cycleDurationSeconds(studio.meter, studio.bpm, totalSteps);
+  const lfo = 1 / Math.max(0.25, cycle);
+  droneReadout.textContent = `Drone ${studio.drone.enabled ? 'on' : 'off'} · Root ${root.toFixed(1)} Hz · Fifth ${fifth.toFixed(1)} Hz · LFO ${lfo.toFixed(2)} Hz (${cycle.toFixed(2)} s cycle)`;
+}
+
 function syncDroneControls(): void {
   const drone = studio.drone;
   const options: Array<{ value: string; label: string }> = ROOT_NOTES.map((note) => ({
@@ -1128,9 +916,7 @@ function syncDroneControls(): void {
     label: `${note.name.replace('#', '♯')} · ${formatHz(note.hz)}`,
   }));
   const known = ROOT_NOTES.find((note) => note.name === drone.rootName);
-  if (!known) {
-    options.unshift({ value: '__custom__', label: `${drone.rootName} · ${formatHz(drone.rootHz)} (custom)` });
-  }
+  if (!known) options.unshift({ value: '__custom__', label: `${drone.rootName} · ${formatHz(drone.rootHz)} (custom)` });
   populateSelect(droneRoot, options);
   droneRoot.value = known ? known.name : '__custom__';
   droneEnabled.checked = drone.enabled;
@@ -1148,26 +934,17 @@ function renderDroneLabels(): void {
   droneLfoOutput.textContent = `${Math.round(drone.lfoDepth * 100)}%`;
   droneDuckOutput.textContent = `${Math.round(drone.duckDepth * 100)}%`;
   droneEnabledLabel.textContent = drone.enabled ? 'On' : 'Off';
+  droneBadge.textContent = drone.enabled ? 'On' : 'Off';
+  droneBadge.classList.toggle('is-on', drone.enabled);
   document.body.classList.toggle('is-drone-off', !drone.enabled);
   renderDroneReadout();
 }
 
-function updateBpmHint(): void {
-  const [min, max] = studio.groove.bpmRange;
-  bpmHint.textContent = `Regulated to ${min}–${max} BPM for this groove · quarter-note BPM`;
-}
-
 function syncTransportControls(): void {
-  const [min, max] = studio.groove.bpmRange;
-  bpmNumber.min = String(min);
-  bpmNumber.max = String(max);
-  bpmSlider.min = String(min);
-  bpmSlider.max = String(max);
   bpmNumber.value = String(studio.bpm);
   bpmSlider.value = String(studio.bpm);
   masterVolume.value = String(studio.masterVolume);
   masterOutput.textContent = `${Math.round(studio.masterVolume * 100)}%`;
-  updateBpmHint();
   syncPlayButton();
 }
 
@@ -1181,42 +958,34 @@ function syncPlayButton(): void {
 
 function renderIdleTransportReadout(): void {
   if (engine.transportState === 'playing') return;
+  const totalSteps = grooveLength(studio.groove);
   if (engine.transportState === 'paused') {
-    const steps = studio.meter.stepsPerCycle;
-    const nextStep = currentPlayheadStep >= 0 ? (currentPlayheadStep + 1) % steps : 0;
-    transportReadout.textContent = `Paused · next step ${nextStep + 1} / ${steps}`;
-    transportSubreadout.textContent = `${studio.groove.name} · ${studio.bpm} BPM · press Resume to continue from there.`;
+    const nextStep = currentPlayheadStep >= 0 ? (currentPlayheadStep + 1) % totalSteps : 0;
+    const barLen = studio.meter.stepsPerCycle;
+    transportReadout.textContent = `Paused · Bar ${Math.floor(nextStep / barLen) + 1} · Step ${(nextStep % barLen) + 1}`;
+    transportSubreadout.textContent = `${studio.groove.name} · ${studio.bpm} BPM · press Resume to continue.`;
   } else {
     transportReadout.textContent = 'Ready when you are';
     transportSubreadout.textContent =
-      audioStatus === 'ready'
-        ? `${studio.groove.name} · ${studio.bpm} BPM · press Play.`
-        : 'Tap Play once to unlock audio and load the local sample kit.';
+      audioStatus === 'ready' ? `${studio.groove.name} · ${studio.bpm} BPM · press Play.` : 'Press Play to start the groove.';
   }
   cycleProgressFill.style.transform = 'scaleX(0)';
 }
 
 function updatePlayingReadout(step: number, cycle: number): void {
   const meter = studio.meter;
-  const steps = meter.stepsPerCycle;
-  const pulseNumber = Math.floor(step / meter.subdivision) + 1;
-  const pulseTotal = steps / meter.subdivision;
-  transportReadout.textContent = `Cycle ${cycle + 1} · Step ${step + 1} / ${steps}`;
+  const barLen = meter.stepsPerCycle;
+  const bar = Math.floor(step / barLen) + 1;
+  const local = step % barLen;
+  const pulseNumber = Math.floor(local / meter.subdivision) + 1;
+  const pulseTotal = barLen / meter.subdivision;
+  transportReadout.textContent = `Cycle ${cycle + 1} · Bar ${bar} · Step ${local + 1} / ${barLen}`;
   transportSubreadout.textContent = `Pulse ${pulseNumber}${Number.isInteger(pulseTotal) && pulseTotal > 1 ? ` of ${pulseTotal}` : ''} · ${meter.metricLabel} · ${studio.groove.name} · ${studio.bpm} BPM`;
 }
 
 /* ------------------------------------------------------------------ */
 /* Downloads & import                                                 */
 /* ------------------------------------------------------------------ */
-
-function slugify(value: string): string {
-  const slug = value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
-  return slug || 'polyrhythm';
-}
 
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -1245,18 +1014,10 @@ function exportProjectJson(): void {
 
 function exportMidi(): void {
   try {
-    const bytes = buildMidiFile(studio.meter, studio.groove, {
-      bpm: studio.bpm,
-      accentMode: studio.accentMode,
-      density: studio.density,
-    });
+    const bytes = buildMidiFile(studio.meter, studio.groove, { bpm: studio.bpm });
     const filename = `polyrhythm-${slugify(`${studio.meter.metricLabel}-${studio.groove.name}`)}-${studio.bpm}bpm.mid`;
     downloadBlob(new Blob([bytes as BlobPart], { type: 'audio/midi' }), filename);
-    const swing = effectiveSwingTicks(studio.meter, studio.groove);
-    showToast(
-      `MIDI exported: one ${studio.meter.stepsPerCycle * stepTicks(studio.meter)}-tick cycle at ${PPQN} PPQN${swing ? `, ${swing}-tick swing included` : ''}.`,
-      'success',
-    );
+    showToast(`MIDI exported: ${studio.groove.bars}-bar phrase, ${grooveLength(studio.groove) * stepTicks(studio.meter)} ticks at ${PPQN} PPQN.`, 'success');
   } catch (error) {
     showToast(error instanceof Error ? error.message : 'Could not export MIDI.', 'error');
   }
@@ -1264,7 +1025,6 @@ function exportMidi(): void {
 
 function applyImportedProject(imported: ImportedProject): void {
   studio = imported.studio;
-  studio.bpm = clampBpmToGroove(studio.bpm, studio.groove);
   saveStateNow();
   rememberStraightSelection();
   syncEngineDrone();
@@ -1272,10 +1032,8 @@ function applyImportedProject(imported: ImportedProject): void {
   resetPlayheadTracking();
   syncAllFromState();
   syncPlayButton();
-  if (engine.transportState === 'paused') {
-    cycleProgressFill.style.transform = 'scaleX(0)';
-  }
-  showToast(`Imported “${studio.groove.name}” on ${studio.meter.name}.`, 'success');
+  if (engine.transportState === 'paused') cycleProgressFill.style.transform = 'scaleX(0)';
+  showToast(`Imported “${studio.groove.name}” on ${studio.meter.name} at ${studio.bpm} BPM.`, 'success');
 }
 
 async function handleImportFile(file: File): Promise<void> {
@@ -1284,8 +1042,7 @@ async function handleImportFile(file: File): Promise<void> {
     return;
   }
   try {
-    const text = await file.text();
-    const imported = parseProjectFile(text);
+    const imported = parseProjectFile(await file.text());
     applyImportedProject(imported);
   } catch (error) {
     showToast(error instanceof Error ? error.message : 'Could not import that JSON file.', 'error');
@@ -1307,15 +1064,15 @@ async function handlePlayPause(): Promise<void> {
     const pausedAt = currentPlayheadStep;
     syncPlayButton();
     clearPlayheadHighlight();
-    const steps = studio.meter.stepsPerCycle;
-    const nextStep = pausedAt >= 0 ? (pausedAt + 1) % steps : 0;
-    transportReadout.textContent = `Paused · next step ${nextStep + 1} / ${steps}`;
-    transportSubreadout.textContent = `${studio.groove.name} · ${studio.bpm} BPM · press Resume to continue from there.`;
+    const totalSteps = grooveLength(studio.groove);
+    const barLen = studio.meter.stepsPerCycle;
+    const nextStep = pausedAt >= 0 ? (pausedAt + 1) % totalSteps : 0;
+    transportReadout.textContent = `Paused · Bar ${Math.floor(nextStep / barLen) + 1} · Step ${(nextStep % barLen) + 1}`;
+    transportSubreadout.textContent = `${studio.groove.name} · ${studio.bpm} BPM · press Resume to continue.`;
     cycleProgressFill.style.transform = 'scaleX(0)';
     return;
   }
 
-  // Keep the button focusable (never disable a focused control) and guard re-entry with a flag.
   playBusy = true;
   playBtn.classList.add('is-busy');
   playBtn.setAttribute('aria-busy', 'true');
@@ -1349,10 +1106,14 @@ function handleStop(): void {
   renderIdleTransportReadout();
 }
 
+/** Change the one global tempo. Nothing else in the app ever calls this. */
 function setBpm(next: number): void {
-  if (!Number.isFinite(next)) return;
-  // Tempo is regulated to the current groove's authored window and whole BPM.
-  const bpm = clampBpmToGroove(next, studio.groove);
+  if (!Number.isFinite(next)) {
+    bpmNumber.value = String(studio.bpm);
+    bpmSlider.value = String(studio.bpm);
+    return;
+  }
+  const bpm = clampBpm(next);
   if (bpm === studio.bpm) {
     bpmNumber.value = String(studio.bpm);
     bpmSlider.value = String(studio.bpm);
@@ -1363,8 +1124,7 @@ function setBpm(next: number): void {
   bpmSlider.value = String(bpm);
   syncEnginePattern();
   renderGrooveInfo();
-  renderShapeControls();
-  updateBpmHint();
+  renderDroneReadout();
   if (engine.transportState !== 'playing') renderIdleTransportReadout();
   scheduleSave();
 }
@@ -1384,10 +1144,11 @@ function animationFrame(): void {
       updatePlayingReadout(event.step, event.cycle);
     }
     if (currentPlayheadStep >= 0) {
-      const stepDur = cycleDurationSeconds(studio.meter, studio.bpm) / studio.meter.stepsPerCycle;
+      const totalSteps = grooveLength(studio.groove);
+      const stepDur = cycleDurationSeconds(studio.meter, studio.bpm, totalSteps) / totalSteps;
       const elapsed = Math.max(0, engine.currentGridTime - lastStepEventTime);
       const fraction = stepDur > 0.001 ? Math.min(1, elapsed / stepDur) : 0;
-      const progress = clamp((currentPlayheadStep + fraction) / studio.meter.stepsPerCycle, 0, 1);
+      const progress = clamp((currentPlayheadStep + fraction) / totalSteps, 0, 1);
       cycleProgressFill.style.transform = `scaleX(${progress.toFixed(4)})`;
     }
   }
@@ -1400,35 +1161,16 @@ function animationFrame(): void {
 
 function wireEvents(): void {
   // First-gesture unlock: pointerdown and keydown both count as user activation.
-  window.addEventListener(
-    'pointerdown',
-    () => {
-      void requestUnlock().catch((error: unknown) => notifyAudioError(error));
-    },
-    { capture: true, once: true, passive: true },
-  );
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.repeat || ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(event.key)) return;
-      void requestUnlock().catch((error: unknown) => notifyAudioError(error));
-    },
-    { capture: true, once: true },
-  );
+  window.addEventListener('pointerdown', () => { void requestUnlock().catch((error: unknown) => notifyAudioError(error)); }, { capture: true, once: true, passive: true });
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat || ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(event.key)) return;
+    void requestUnlock().catch((error: unknown) => notifyAudioError(error));
+  }, { capture: true, once: true });
 
-  playBtn.addEventListener('click', () => {
-    void handlePlayPause();
-  });
+  playBtn.addEventListener('click', () => { void handlePlayPause(); });
   stopBtn.addEventListener('click', handleStop);
 
-  bpmNumber.addEventListener('change', () => {
-    const value = Number(bpmNumber.value);
-    if (!Number.isFinite(value)) {
-      bpmNumber.value = String(studio.bpm);
-      return;
-    }
-    setBpm(value);
-  });
+  bpmNumber.addEventListener('change', () => setBpm(Number(bpmNumber.value)));
   bpmNumber.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -1467,13 +1209,8 @@ function wireEvents(): void {
     const meter = getBuiltinMeter(id);
     if (!meter) return;
     const grooves = getBuiltinGroovesForMeter(id);
-    const groove = grooves[0] ?? {
-      ...createBasicGroove(meter),
-      id: `${id}-basic`,
-      meterId: id,
-      name: 'Basic editable groove',
-    };
-    loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove), 'nominal');
+    const groove = grooves[0] ?? { ...createBasicGroove(meter), id: `${id}-basic`, meterId: id, name: 'Basic editable groove' };
+    loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove));
     resetPlayheadTracking();
     if (engine.transportState !== 'playing') renderIdleTransportReadout();
   });
@@ -1481,41 +1218,42 @@ function wireEvents(): void {
   grooveSelect.addEventListener('change', () => {
     const id = grooveSelect.value;
     if (id === '__working__') return;
-    const meter = studio.meter;
-    const original =
-      getBuiltinGroovesForMeter(meter.id).find((item) => item.id === id) ?? getBuiltinGroove(id);
+    const original = getBuiltinGroovesForMeter(studio.meter.id).find((item) => item.id === id) ?? getBuiltinGroove(id);
     if (!original) return;
-    const fresh = cloneGroove(original);
-    studio.groove = fresh;
-    // Regulated tempo: keep the current BPM when it fits the new groove, otherwise clamp into its range.
-    studio.bpm = clampBpmToGroove(studio.bpm, fresh);
-    studio.density = fresh.density;
-    syncEnginePattern();
-    refreshPatternVisuals({ selects: true, syncEditor: false });
-    syncTransportControls();
+    studio.groove = cloneGroove(original);
+    applyStructuralStudioChange({ syncEditor: false });
     rememberStraightSelection();
-    scheduleSave();
-    if (engine.transportState !== 'playing') renderIdleTransportReadout();
   });
 
+  resetGrooveBtn.addEventListener('click', resetCurrentGroove);
+
+  addLaneBtn.addEventListener('click', () => {
+    const lane = addLaneSelect.value as LaneId;
+    if (!lane || studio.groove.lanes.includes(lane)) return;
+    studio.groove.lanes = [...studio.groove.lanes, lane].sort((left, right) => LANE_ORDER.indexOf(left) - LANE_ORDER.indexOf(right));
+    syncEnginePattern();
+    refreshPatternVisuals({ selects: true, syncEditor: false });
+    scheduleSave();
+    showToast(`Added ${LANE_INFO[lane].label} lane. Click its cells to place hits.`, 'success');
+  });
+
+  // Polyrhythm panel
   ratioSelect.addEventListener('change', () => {
     if (ratioSelect.value === 'none') {
       turnOffPolyrhythm();
       return;
     }
-    syncRatioControls();
+    syncPolyControls();
   });
-
   ratioBuild.addEventListener('click', () => {
     const value = ratioSelect.value;
     if (!value || value === 'none') {
-      showToast('No polyrhythm selected. Pick a ratio from the list (or use “Build A:B”) to add one.', 'info');
+      showToast('No polyrhythm selected. Pick a ratio (or use Build A:B) to add one.', 'info');
       return;
     }
     const [a, b] = value.split(':').map(Number);
     buildRatio(a, b);
   });
-
   ratioCustomBuild.addEventListener('click', () => {
     const a = Number(ratioA.value);
     const b = Number(ratioB.value);
@@ -1526,57 +1264,9 @@ function wireEvents(): void {
     buildRatio(a, b);
   });
 
-  accentModeEl.addEventListener('click', (event) => {
-    const target = event.target as HTMLElement | null;
-    const button = target?.closest<HTMLButtonElement>('button[data-mode]');
-    if (!button) return;
-    const mode = button.dataset.mode;
-    if (mode !== 'authentic' && mode !== 'flat' && mode !== 'apex') return;
-    if (studio.accentMode === mode) return;
-    studio.accentMode = mode;
-    syncEnginePattern();
-    renderShapeControls();
-    renderGrooveInfo();
-    renderGrid();
-    scheduleSave();
-  });
-
-  densitySlider.addEventListener('input', () => {
-    if (densitySlider.disabled) return;
-    studio.density = clamp(Math.round(Number(densitySlider.value)), 0, 100);
-    syncEnginePattern();
-    renderShapeControls();
-    renderGrid();
-    scheduleSave();
-  });
-
-  swingSlider.addEventListener('input', () => {
-    if (swingSlider.disabled) return;
-    studio.groove.swingTicks = clamp(Math.round(Number(swingSlider.value)), 0, 2);
-    syncEnginePattern();
-    renderShapeControls();
-    renderGrooveInfo();
-    syncPatternSelectors();
-    scheduleSave();
-  });
-
-  addLaneBtn.addEventListener('click', () => {
-    const lane = addLaneSelect.value as LaneId;
-    if (!lane || studio.groove.lanes.includes(lane)) return;
-    studio.groove.lanes = [...studio.groove.lanes, lane].sort(
-      (left, right) => LANE_ORDER.indexOf(left) - LANE_ORDER.indexOf(right),
-    );
-    syncEnginePattern();
-    refreshPatternVisuals({ selects: true, syncEditor: false });
-    scheduleSave();
-    showToast(`Added ${LANE_INFO[lane].label} lane. Click its cells to place hits.`, 'success');
-  });
-
-  resetGrooveBtn.addEventListener('click', resetCurrentGroove);
-
-  // Meter editor
-  meterEditor.addEventListener('toggle', () => {
-    if (meterEditor.open) syncMeterEditorFromMeter();
+  // Edit pattern panel: meter editor
+  editPattern.addEventListener('toggle', () => {
+    if (editPattern.open) syncMeterEditorFromMeter();
   });
   editorName.addEventListener('input', updateEditorPreview);
   editorGroups.addEventListener('input', updateEditorPreview);
@@ -1587,9 +1277,6 @@ function wireEvents(): void {
     const previous = Number(editorSubdivision.value);
     setSubdivisionOptions(beatUnit, Number.isFinite(previous) ? previous : null);
     updateEditorPreview();
-  });
-  editorClose.addEventListener('click', () => {
-    meterEditor.open = false;
   });
   meterForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -1606,21 +1293,16 @@ function wireEvents(): void {
       showToast(result.errors[0] ?? 'Check the meter fields.', 'error');
       return;
     }
-    const confirmed = window.confirm(
-      'Apply this meter? The working groove will be rebuilt as an editable starter pattern on the new grid.',
-    );
+    const confirmed = window.confirm('Apply this meter? The working groove will be rebuilt as a one-bar editable starter pattern. Your tempo stays as it is.');
     if (!confirmed) return;
     const newMeter = result.meter;
     const newGroove = createBasicGroove(newMeter);
     studio.meter = newMeter;
     studio.groove = newGroove;
-    studio.bpm = clampBpmToGroove(studio.bpm, newGroove);
-    studio.density = newGroove.density;
+    editPattern.open = false;
     applyStructuralStudioChange({ syncEditor: true });
-    syncTransportControls();
     rememberStraightSelection();
-    if (engine.transportState !== 'playing') renderIdleTransportReadout();
-    showToast('Meter applied — starter groove generated. Click cells to make it yours.', 'success');
+    showToast('Meter applied — starter groove ready. Click cells to shape it.', 'success');
   });
 
   // Drone
@@ -1640,11 +1322,7 @@ function wireEvents(): void {
     syncEngineDrone();
     scheduleSave();
   });
-  const bindDroneSlider = (
-    input: HTMLInputElement,
-    key: 'level' | 'brightness' | 'lfoDepth' | 'duckDepth',
-    max: number,
-  ): void => {
+  const bindDroneSlider = (input: HTMLInputElement, key: 'level' | 'brightness' | 'lfoDepth' | 'duckDepth', max: number): void => {
     input.addEventListener('input', () => {
       studio.drone[key] = clamp(Number(input.value), 0, max);
       renderDroneLabels();
@@ -1700,7 +1378,6 @@ function boot(): void {
     // storage unavailable; nothing to clean up
   }
 
-  renderLegend();
   registerServiceWorker();
   wireEvents();
 
@@ -1716,6 +1393,8 @@ function boot(): void {
     value: {
       engine,
       getStudio: () => deepClone(studio),
+      getBpm: () => studio.bpm,
+      limits: { minBpm: MIN_BPM, maxBpm: MAX_BPM, defaultBpm: DEFAULT_BPM, maxBars: MAX_PHRASE_BARS },
     },
     configurable: true,
   });

@@ -1,9 +1,7 @@
 /* Project JSON validation, persistence helpers and Standard MIDI File export. */
 
 import {
-  LANE_IDS,
   PROJECT_SCHEMA_VERSION,
-  type AccentMode,
   type BeatUnit,
   type DroneSettings,
   type Groove,
@@ -14,29 +12,28 @@ import {
   type PersistedStudioState,
   type PolyrhythmSpec,
   type ProjectFile,
+  type VoiceId,
 } from './types';
 import {
-  ARTICULATIONS,
   BUILTIN_GROOVES,
   BUILTIN_METERS,
+  DEFAULT_BPM,
   MAX_BPM,
+  MAX_PHRASE_BARS,
   MIN_BPM,
   PPQN,
+  VOICE_INFO,
   cloneGroove,
   cloneMeter,
-  cycleQuarterBeats,
   deepClone,
   getBuiltinMeter,
-  isAccent,
-  isAccentMode,
   isLaneId,
-  resolveHitsForStep,
-  stepStartTicks,
+  isVoiceId,
+  midiVelocity,
   stepTicks,
   validateGroove,
   validateMeter,
 } from './audio/presets';
-import { SAMPLE_KIT_VERSION, SAMPLE_VARIANTS } from './audio/sampleManifest';
 
 /* ------------------------------------------------------------------ */
 /* Shared guards                                                      */
@@ -75,29 +72,22 @@ function asBoolean(value: unknown, field: string): boolean {
 
 export function parseMeterObject(raw: unknown): Meter {
   if (!isRecord(raw)) throw new Error('meter must be an object.');
-  const meterId = asString(raw.id, 'meter.id');
-  const id = meterId.trim();
+  const id = asString(raw.id, 'meter.id').trim();
   if (!id) throw new Error('meter.id cannot be empty.');
   const name = asString(raw.name, 'meter.name');
   if (!name.trim()) throw new Error('meter.name cannot be empty.');
-  const stepsPerCycle = asFinite(raw.stepsPerCycle, 'meter.stepsPerCycle');
-  const subdivision = asFinite(raw.subdivision, 'meter.subdivision');
   const beatUnit = asFinite(raw.beatUnit, 'meter.beatUnit');
   if (![4, 8, 16].includes(beatUnit)) throw new Error('meter.beatUnit must be 4, 8 or 16.');
-  if (!Array.isArray(raw.groups) || raw.groups.some((g) => !isFiniteNumber(g))) {
+  if (!Array.isArray(raw.groups) || raw.groups.some((group) => !isFiniteNumber(group))) {
     throw new Error('meter.groups must be an array of numbers.');
-  }
-  if (!Array.isArray(raw.accentsByStep) || raw.accentsByStep.some((a) => !isAccent(a))) {
-    throw new Error('meter.accentsByStep must contain valid accent names.');
   }
   const meter: Meter = {
     id,
     name,
-    stepsPerCycle,
-    subdivision,
+    stepsPerCycle: asFinite(raw.stepsPerCycle, 'meter.stepsPerCycle'),
+    subdivision: asFinite(raw.subdivision, 'meter.subdivision'),
     beatUnit: beatUnit as BeatUnit,
     groups: [...(raw.groups as number[])],
-    accentsByStep: [...(raw.accentsByStep as Meter['accentsByStep'])],
     metricLabel: typeof raw.metricLabel === 'string' ? raw.metricLabel : '',
     description: typeof raw.description === 'string' ? raw.description : '',
     builtin: raw.builtin === true,
@@ -111,28 +101,17 @@ export function parseMeterObject(raw: unknown): Meter {
   if (raw.polyrhythm !== undefined) {
     if (!isRecord(raw.polyrhythm)) throw new Error('meter.polyrhythm must be an object.');
     const polyRaw = raw.polyrhythm;
+    const numberArray = (value: unknown, field: string): number[] => {
+      if (!Array.isArray(value) || value.some((item) => !isFiniteNumber(item))) throw new Error(`${field} must be an array of numbers.`);
+      return [...(value as number[])];
+    };
     const poly: PolyrhythmSpec = {
       a: asFinite(polyRaw.a, 'meter.polyrhythm.a'),
       b: asFinite(polyRaw.b, 'meter.polyrhythm.b'),
       lcm: asFinite(polyRaw.lcm, 'meter.polyrhythm.lcm'),
-      aPulseSteps: (() => {
-        if (!Array.isArray(polyRaw.aPulseSteps) || polyRaw.aPulseSteps.some((n) => !isFiniteNumber(n))) {
-          throw new Error('meter.polyrhythm.aPulseSteps must be an array of numbers.');
-        }
-        return [...(polyRaw.aPulseSteps as number[])];
-      })(),
-      bPulseSteps: (() => {
-        if (!Array.isArray(polyRaw.bPulseSteps) || polyRaw.bPulseSteps.some((n) => !isFiniteNumber(n))) {
-          throw new Error('meter.polyrhythm.bPulseSteps must be an array of numbers.');
-        }
-        return [...(polyRaw.bPulseSteps as number[])];
-      })(),
-      apexSteps: (() => {
-        if (!Array.isArray(polyRaw.apexSteps) || polyRaw.apexSteps.some((n) => !isFiniteNumber(n))) {
-          throw new Error('meter.polyrhythm.apexSteps must be an array of numbers.');
-        }
-        return [...(polyRaw.apexSteps as number[])];
-      })(),
+      aPulseSteps: numberArray(polyRaw.aPulseSteps, 'meter.polyrhythm.aPulseSteps'),
+      bPulseSteps: numberArray(polyRaw.bPulseSteps, 'meter.polyrhythm.bPulseSteps'),
+      apexSteps: numberArray(polyRaw.apexSteps, 'meter.polyrhythm.apexSteps'),
     };
     meter.polyrhythm = poly;
   }
@@ -143,79 +122,44 @@ export function parseMeterObject(raw: unknown): Meter {
 
 export function parseGrooveObject(raw: unknown, meter: Meter): Groove {
   if (!isRecord(raw)) throw new Error('groove must be an object.');
-  const stepCount = meter.stepsPerCycle;
+  const bars = asFinite(raw.bars, 'groove.bars');
+  if (!Number.isInteger(bars) || bars < 1 || bars > MAX_PHRASE_BARS) {
+    throw new Error(`groove.bars must be an integer between 1 and ${MAX_PHRASE_BARS}.`);
+  }
+  const stepCount = meter.stepsPerCycle * bars;
   if (!Array.isArray(raw.hitsByStep) || raw.hitsByStep.length !== stepCount) {
-    throw new Error(`groove.hitsByStep must contain ${stepCount} steps.`);
+    throw new Error(`groove.hitsByStep must contain ${stepCount} steps (${meter.stepsPerCycle} per bar × ${bars} bars).`);
   }
   const hitsByStep: GrooveHit[][] = raw.hitsByStep.map((stepHits, stepIndex) => {
     if (!Array.isArray(stepHits)) throw new Error(`groove.hitsByStep[${stepIndex}] must be an array.`);
     return stepHits.map((hit, hitIndex) => {
       if (!isRecord(hit)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} must be an object.`);
       if (!isLaneId(hit.lane)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} has an invalid lane.`);
-      if (!isAccent(hit.accent)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} has an invalid accent.`);
-      if (typeof hit.variant !== 'string' || !SAMPLE_VARIANTS[hit.variant]) {
-        throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} uses an unknown sample variant.`);
+      if (!isVoiceId(hit.voice)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} has an invalid voice.`);
+      if (VOICE_INFO[hit.voice].lane !== hit.lane) {
+        throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1}: voice "${hit.voice}" does not belong to lane "${hit.lane}".`);
       }
-      const parsed: GrooveHit = { lane: hit.lane, accent: hit.accent, variant: hit.variant };
-      if (hit.label !== undefined) {
-        if (typeof hit.label !== 'string') throw new Error('Hit labels must be strings.');
-        parsed.label = hit.label;
-      }
-      if (hit.fill !== undefined) {
-        if (!isFiniteNumber(hit.fill)) throw new Error('Hit fill thresholds must be numbers.');
-        parsed.fill = hit.fill;
-      }
-      return parsed;
+      const velocity = asFinite(hit.velocity, `hit velocity at step ${stepIndex + 1}`);
+      if (velocity < 0.05 || velocity > 1) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} has a velocity outside 0.05..1.`);
+      return { lane: hit.lane, voice: hit.voice, velocity };
     });
   });
-
   if (!Array.isArray(raw.lanes) || raw.lanes.some((lane) => !isLaneId(lane))) {
     throw new Error('groove.lanes must contain valid lane names.');
   }
-  const lanes = raw.lanes as LaneId[];
-  if (lanes.length === 0) throw new Error('groove.lanes cannot be empty.');
-  const sortedLanes = [...lanes].sort((a, b) => LANE_IDS.indexOf(a) - LANE_IDS.indexOf(b));
-  if (sortedLanes.some((lane, index) => lane !== lanes[index])) {
-    throw new Error('groove.lanes must follow the studio lane order.');
-  }
-  if (!Array.isArray(raw.bpmRange) || raw.bpmRange.length !== 2 || raw.bpmRange.some((v) => !isFiniteNumber(v))) {
-    throw new Error('groove.bpmRange must be [min, max].');
-  }
   const groove: Groove = {
-    id: asString(raw.id, 'groove.id'),
+    id: asString(raw.id, 'groove.id').trim(),
     meterId: asString(raw.meterId, 'groove.meterId'),
     name: asString(raw.name, 'groove.name'),
     style: typeof raw.style === 'string' ? raw.style : '',
     description: typeof raw.description === 'string' ? raw.description : '',
     counting: typeof raw.counting === 'string' ? raw.counting : '',
-    bpm: asFinite(raw.bpm, 'groove.bpm'),
-    bpmRange: [raw.bpmRange[0] as number, raw.bpmRange[1] as number],
-    swingTicks: asFinite(raw.swingTicks, 'groove.swingTicks'),
-    density: asFinite(raw.density, 'groove.density'),
+    bars,
     hitsByStep,
-    lanes: [...lanes],
+    lanes: [...(raw.lanes as LaneId[])],
     builtin: raw.builtin === true,
   };
-  if (groove.id.trim() === '' || groove.name.trim() === '') throw new Error('groove.id and groove.name cannot be empty.');
-  if (raw.labelsByStep !== undefined) {
-    if (!Array.isArray(raw.labelsByStep) || raw.labelsByStep.length !== stepCount) {
-      throw new Error('groove.labelsByStep must match the meter length.');
-    }
-    if (raw.labelsByStep.some((label) => label !== null && typeof label !== 'string')) {
-      throw new Error('groove.labelsByStep entries must be strings or null.');
-    }
-    groove.labelsByStep = [...(raw.labelsByStep as (string | null)[])];
-  }
-  if (raw.markersByStep !== undefined) {
-    if (!Array.isArray(raw.markersByStep) || raw.markersByStep.length !== stepCount) {
-      throw new Error('groove.markersByStep must match the meter length.');
-    }
-    if (raw.markersByStep.some((label) => label !== null && typeof label !== 'string')) {
-      throw new Error('groove.markersByStep entries must be strings or null.');
-    }
-    groove.markersByStep = [...(raw.markersByStep as (string | null)[])];
-  }
-
+  if (!groove.id || !groove.name.trim()) throw new Error('groove.id and groove.name cannot be empty.');
   const errors = validateGroove(groove, meter);
   if (errors.length > 0) throw new Error(errors[0]);
   return groove;
@@ -246,18 +190,13 @@ export function parseStudioObject(raw: unknown): PersistedStudioState {
   const groove = parseGrooveObject(raw.groove, meter);
   const bpm = asFinite(raw.bpm, 'bpm');
   if (bpm < MIN_BPM || bpm > MAX_BPM) throw new Error(`bpm must be between ${MIN_BPM} and ${MAX_BPM}.`);
-  if (!isAccentMode(raw.accentMode)) throw new Error('accentMode must be authentic, flat or apex.');
-  const density = asFinite(raw.density, 'density');
-  if (density < 0 || density > 100) throw new Error('density must be between 0 and 100.');
   const masterVolume = asFinite(raw.masterVolume, 'masterVolume');
   if (masterVolume < 0 || masterVolume > 1) throw new Error('masterVolume must be between 0 and 1.');
   return {
-    version: 1,
+    version: 2,
     meter,
     groove,
-    bpm,
-    accentMode: raw.accentMode as AccentMode,
-    density,
+    bpm: Math.round(bpm),
     masterVolume,
     drone: parseDroneSettings(raw.drone),
   };
@@ -267,15 +206,11 @@ export function parseStudioObject(raw: unknown): PersistedStudioState {
 /* Project file                                                       */
 /* ------------------------------------------------------------------ */
 
-/** Project files are exported with the current schema version; older files must be re-exported. */
-const SUPPORTED_PROJECT_VERSIONS = [PROJECT_SCHEMA_VERSION];
-
 export function buildProjectFile(studio: PersistedStudioState): ProjectFile {
   return {
     kind: 'polyrhythm-jam-project',
     schemaVersion: PROJECT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
-    sampleKitVersion: SAMPLE_KIT_VERSION,
     studio: deepClone(studio),
   };
 }
@@ -292,13 +227,11 @@ export function parseProjectFile(text: string): ImportedProject {
     throw new Error('That file is not valid JSON.');
   }
   if (!isRecord(raw)) throw new Error('Project JSON must contain an object.');
-  if (raw.kind !== 'polyrhythm-jam-project') throw new Error('This JSON is not a Polyrhythm Jam Studio project.');
-  if (typeof raw.schemaVersion !== 'number' || !SUPPORTED_PROJECT_VERSIONS.includes(raw.schemaVersion)) {
-    throw new Error(`Unsupported project schema version: ${String(raw.schemaVersion)}.`);
+  if (raw.kind !== 'polyrhythm-jam-project') throw new Error('This JSON is not a Polyrhythm Drum Studio project.');
+  if (raw.schemaVersion !== PROJECT_SCHEMA_VERSION) {
+    throw new Error(`Unsupported project schema version: ${String(raw.schemaVersion)}. This build reads schema version ${PROJECT_SCHEMA_VERSION} files.`);
   }
-  return {
-    studio: parseStudioObject(raw.studio),
-  };
+  return { studio: parseStudioObject(raw.studio) };
 }
 
 export function parseStoredStudio(text: string | null): PersistedStudioState | null {
@@ -315,15 +248,14 @@ export function parseStoredStudio(text: string | null): PersistedStudioState | n
 /* Standard MIDI File export (SMF format 0, 24 PPQN)                  */
 /* ------------------------------------------------------------------ */
 
-export const GM_DRUM_NOTES: Record<string, number> = {
+export const GM_DRUM_NOTES: Record<VoiceId, number> = {
   kick: 36,
-  snareCenter: 38,
-  snareCross: 37,
+  snare: 38,
+  crossStick: 37,
   hatClosed: 42,
   hatOpen: 46,
   hatPedal: 44,
   crash: 49,
-  crashChoke: 55,
   rideBell: 53,
   highTom: 50,
   lowTom: 45,
@@ -377,31 +309,26 @@ function buildTrackChunk(events: MidiEvent[], endTick: number): number[] {
   return track;
 }
 
-function midiNoteDurationTicks(variant: string, articulation: string, ticksPerStep: number): number {
-  if (articulation === 'ghost') return Math.max(1, Math.round(ticksPerStep * 0.5));
-  if (articulation === 'offbeat') return Math.max(1, Math.round(ticksPerStep * 0.65));
-  // The choked crash accent is a short stab, not a ringing cymbal.
-  if (variant === 'crashChoke') return Math.max(1, Math.round(ticksPerStep * 0.5));
-  if (variant === 'crash' || variant === 'rideBell' || variant === 'hatOpen') {
-    return Math.max(1, Math.round(ticksPerStep * 2));
-  }
+function midiNoteDurationTicks(voice: VoiceId, velocity: number, ticksPerStep: number): number {
+  if (voice === 'crash') return Math.max(1, Math.round(ticksPerStep * 3));
+  if (voice === 'hatOpen' || voice === 'rideBell') return Math.max(1, Math.round(ticksPerStep * 2));
+  if (velocity < 0.5) return Math.max(1, Math.round(ticksPerStep * 0.5));
   return Math.max(1, Math.round(ticksPerStep));
 }
 
 export interface MidiExportOptions {
   bpm: number;
-  accentMode: AccentMode;
-  density: number;
 }
 
-/** Build a one-cycle Standard MIDI File (format 0) at 24 PPQN. */
+/** Build a one-phrase Standard MIDI File (format 0) at 24 PPQN. */
 export function buildMidiFile(meter: Meter, groove: Groove, options: MidiExportOptions): Uint8Array {
   const ticks = stepTicks(meter);
   if (!Number.isInteger(ticks) || ticks <= 0) {
     throw new Error('Meter does not map to whole 24-PPQN ticks per step.');
   }
   const bpm = clamp(options.bpm, MIN_BPM, MAX_BPM);
-  const cycleTicks = meter.stepsPerCycle * ticks;
+  const totalSteps = groove.hitsByStep.length;
+  const cycleTicks = totalSteps * ticks;
   const events: MidiEvent[] = [];
   const microsecondsPerQuarter = Math.round(60_000_000 / bpm);
   const numerator = Math.round(meter.stepsPerCycle / meter.subdivision);
@@ -426,22 +353,15 @@ export function buildMidiFile(meter: Meter, groove: Groove, options: MidiExportO
     bytes: metaEvent(0x58, [safeNumerator, denomPower, clamp(Math.round(clocksPerClick), 1, 255), 8]),
   });
 
-  groove.markersByStep?.forEach((marker, step) => {
-    if (!marker) return;
-    const tick = stepStartTicks(meter, groove, step);
-    events.push({ tick, order: -50, bytes: textMeta(0x06, marker) });
-  });
-
   let lastNoteTick = cycleTicks;
-  for (let step = 0; step < meter.stepsPerCycle; step += 1) {
-    const hits = resolveHitsForStep(meter, groove, step, options.accentMode, options.density).filter((hit) => hit.included);
+  for (let step = 0; step < totalSteps; step += 1) {
+    const hits = groove.hitsByStep[step] ?? [];
     if (hits.length === 0) continue;
-    const tick = stepStartTicks(meter, groove, step);
+    const tick = step * ticks;
     for (const hit of hits) {
-      const note = GM_DRUM_NOTES[hit.variant] ?? 36;
-      const spec = ARTICULATIONS[hit.articulation];
-      const velocity = clamp(Math.round(spec.velocity), 1, 127);
-      const duration = midiNoteDurationTicks(hit.variant, hit.articulation, ticks);
+      const note = GM_DRUM_NOTES[hit.voice];
+      const velocity = midiVelocity(hit.velocity);
+      const duration = midiNoteDurationTicks(hit.voice, hit.velocity, ticks);
       const offTick = tick + duration;
       lastNoteTick = Math.max(lastNoteTick, offTick);
       events.push({ tick, order: 10, bytes: [0x99, note, velocity] });
@@ -474,12 +394,10 @@ export function buildMidiFile(meter: Meter, groove: Groove, options: MidiExportO
 
 export function createDefaultStudioState(): PersistedStudioState {
   return {
-    version: 1,
+    version: 2,
     meter: cloneMeter(BUILTIN_METERS[0]),
     groove: cloneGroove(BUILTIN_GROOVES[0]),
-    bpm: BUILTIN_GROOVES[0].bpm,
-    accentMode: 'authentic',
-    density: BUILTIN_GROOVES[0].density,
+    bpm: DEFAULT_BPM,
     masterVolume: 0.82,
     drone: {
       enabled: false,
@@ -498,14 +416,4 @@ export function builtinMeterOrThrow(id: string): Meter {
   const meter = getBuiltinMeter(id);
   if (!meter) throw new Error(`Unknown built-in meter: ${id}`);
   return cloneMeter(meter);
-}
-
-export function patternHasGhostHits(groove: Groove): boolean {
-  return groove.hitsByStep.some((hits) => hits.some((hit) => hit.accent === 'ghost'));
-}
-
-export function describeCycleLength(meter: Meter, bpm: number): string {
-  const beats = cycleQuarterBeats(meter);
-  const seconds = beats * (60 / bpm);
-  return `${Number.isInteger(beats) ? beats : beats.toFixed(2)} quarter-note beats · ${seconds.toFixed(2)} s`;
 }
