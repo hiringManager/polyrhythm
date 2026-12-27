@@ -44,6 +44,7 @@ import {
   parseStoredStudio,
   serializeProject,
 } from './io';
+import { renderDrumSheetHtml } from './sheet';
 import {
   LANE_IDS,
   type BeatUnit,
@@ -96,9 +97,23 @@ const transportReadout = byId<HTMLElement>('transport-readout');
 const transportSubreadout = byId<HTMLSpanElement>('transport-subreadout');
 const cycleProgressFill = byId<HTMLDivElement>('cycle-progress-fill');
 
+let lastProgressValue = '';
+/** Write the progress bar only when its value actually changes (avoids per-frame style churn). */
+function setProgressScale(scale: number): void {
+  const next = clamp(scale, 0, 1).toFixed(4);
+  if (next === lastProgressValue) return;
+  lastProgressValue = next;
+  cycleProgressFill.style.transform = `scaleX(${next})`;
+}
+
 const presetSelect = byId<HTMLSelectElement>('preset-select');
 const grooveInfo = byId<HTMLDivElement>('groove-info');
 const resetGrooveBtn = byId<HTMLButtonElement>('reset-groove-btn');
+const gridHelp = byId<HTMLParagraphElement>('grid-help');
+const gridScroll = byId<HTMLDivElement>('grid-scroll');
+const sheetView = byId<HTMLDivElement>('sheet-view');
+const viewSequencerBtn = byId<HTMLButtonElement>('view-sequencer-btn');
+const viewSheetBtn = byId<HTMLButtonElement>('view-sheet-btn');
 const laneGrid = byId<HTMLDivElement>('lane-grid');
 
 const editPattern = byId<HTMLDetailsElement>('edit-pattern');
@@ -374,7 +389,10 @@ function enginePattern(): EnginePattern {
   };
 }
 
-const engine: JamEngine = new JamEngine(enginePattern(), studio.drone, { onStatus: onEngineStatus });
+const engine: JamEngine = new JamEngine(enginePattern(), studio.drone, {
+  onStatus: onEngineStatus,
+  onTick: tickTransportVisuals,
+});
 
 function syncEnginePattern(): void {
   engine.setPattern(enginePattern());
@@ -537,6 +555,7 @@ function renderGrooveInfo(): void {
     </ul>
   `;
   resetGrooveBtn.disabled = Boolean(getBuiltinGroove(groove.id)) && !edited;
+  renderSheetIfVisible();
 }
 
 /* ------------------------------------------------------------------ */
@@ -546,6 +565,13 @@ function renderGrooveInfo(): void {
 let currentPlayheadStep = -1;
 let highlightedEls: HTMLElement[] = [];
 let stepElements: HTMLElement[][] = [];
+let sheetStepElements: SVGElement[][] = [];
+let sheetHighlightEls: SVGElement[] = [];
+let patternView: 'sequencer' | 'sheet' = 'sequencer';
+const DEFAULT_GRID_HELP =
+  'Each column is a 16th-note step. Brighter cells are played harder; dim cells are ghost notes; tall bars mark the start of each bar.';
+const SHEET_GRID_HELP =
+  'Sheet view (test feature): a read-only staff-notation rendering of this phrase. Switch back to Sequencer to edit hits; Reset groove and tempo still apply here.';
 
 function cellSizeForSteps(steps: number): number {
   if (steps <= 12) return 46;
@@ -694,11 +720,7 @@ function renderGrid(): void {
   laneGrid.style.setProperty('--steps', String(steps));
   laneGrid.style.setProperty('--cell-size', `${cellSize}px`);
 
-  highlightedEls = [];
-  if (engine.transportState === 'playing' && currentPlayheadStep >= 0 && currentPlayheadStep < steps) {
-    highlightedEls = [...(stepElements[currentPlayheadStep] ?? [])];
-    for (const element of highlightedEls) element.classList.add('is-playing');
-  }
+  reapplyPlayheadHighlight();
 }
 
 function toggleCell(step: number, lane: LaneId, clearOnly: boolean): void {
@@ -746,20 +768,71 @@ function renderAddLaneOptions(): void {
 
 function clearPlayheadHighlight(): void {
   for (const element of highlightedEls) element.classList.remove('is-playing');
+  for (const element of sheetHighlightEls) element.classList.remove('is-playing');
   highlightedEls = [];
+  sheetHighlightEls = [];
   currentPlayheadStep = -1;
 }
 
 function resetPlayheadTracking(): void {
   clearPlayheadHighlight();
   lastStepEventTime = 0;
-  if (engine.transportState !== 'playing') cycleProgressFill.style.transform = 'scaleX(0)';
+  setProgressScale(0);
 }
 
+/** Move the playhead highlight to one step in both the sequencer grid and the sheet view. */
 function applyPlayheadHighlight(step: number): void {
   for (const element of highlightedEls) element.classList.remove('is-playing');
+  for (const element of sheetHighlightEls) element.classList.remove('is-playing');
   highlightedEls = stepElements[step] ? [...stepElements[step]] : [];
   for (const element of highlightedEls) element.classList.add('is-playing');
+  sheetHighlightEls = sheetStepElements[step] ? [...sheetStepElements[step]] : [];
+  for (const element of sheetHighlightEls) element.classList.add('is-playing');
+}
+
+/** Re-apply the current playhead after either view has been re-rendered. */
+function reapplyPlayheadHighlight(): void {
+  for (const element of highlightedEls) element.classList.remove('is-playing');
+  for (const element of sheetHighlightEls) element.classList.remove('is-playing');
+  highlightedEls = [];
+  sheetHighlightEls = [];
+  if (engine.transportState === 'playing' && currentPlayheadStep >= 0) {
+    highlightedEls = stepElements[currentPlayheadStep] ? [...stepElements[currentPlayheadStep]] : [];
+    for (const element of highlightedEls) element.classList.add('is-playing');
+    sheetHighlightEls = sheetStepElements[currentPlayheadStep] ? [...sheetStepElements[currentPlayheadStep]] : [];
+    for (const element of sheetHighlightEls) element.classList.add('is-playing');
+  }
+}
+
+/** Render the read-only sheet view (test feature) for the current phrase. */
+function renderSheet(): void {
+  sheetView.innerHTML = renderDrumSheetHtml(studio.meter, studio.groove, studio.bpm);
+  const totalSteps = grooveLength(studio.groove);
+  sheetStepElements = Array.from({ length: totalSteps }, () => []);
+  sheetView.querySelectorAll<SVGElement>('[data-sheet-step]').forEach((element) => {
+    const step = Number(element.dataset.sheetStep);
+    if (Number.isInteger(step) && step >= 0 && step < totalSteps) sheetStepElements[step].push(element);
+  });
+  reapplyPlayheadHighlight();
+}
+
+function renderSheetIfVisible(): void {
+  if (patternView === 'sheet') renderSheet();
+}
+
+function setPatternView(view: 'sequencer' | 'sheet'): void {
+  if (patternView === view) return;
+  patternView = view;
+  const sheet = view === 'sheet';
+  gridScroll.hidden = sheet;
+  sheetView.hidden = !sheet;
+  viewSequencerBtn.classList.toggle('is-active', !sheet);
+  viewSequencerBtn.setAttribute('aria-pressed', String(!sheet));
+  viewSheetBtn.classList.toggle('is-active', sheet);
+  viewSheetBtn.setAttribute('aria-pressed', String(sheet));
+  gridHelp.textContent = sheet ? SHEET_GRID_HELP : DEFAULT_GRID_HELP;
+  if (sheet) renderSheet();
+  reapplyPlayheadHighlight();
 }
 
 /* ------------------------------------------------------------------ */
@@ -988,7 +1061,8 @@ function renderIdleTransportReadout(): void {
     transportSubreadout.textContent =
       audioStatus === 'ready' ? `${studio.groove.name} · ${studio.bpm} BPM · press Play.` : 'Press Play to start the groove.';
   }
-  cycleProgressFill.style.transform = 'scaleX(0)';
+  setProgressScale(0);
+  lastStepEventTime = 0;
 }
 
 function updatePlayingReadout(step: number, cycle: number): void {
@@ -1051,7 +1125,7 @@ function applyImportedProject(imported: ImportedProject): void {
   resetPlayheadTracking();
   syncAllFromState();
   syncPlayButton();
-  if (engine.transportState === 'paused') cycleProgressFill.style.transform = 'scaleX(0)';
+  if (engine.transportState === 'paused') setProgressScale(0);
   showToast(`Imported “${studio.groove.name}” on ${studio.meter.name} at ${studio.bpm} BPM.`, 'success');
 }
 
@@ -1088,7 +1162,7 @@ async function handlePlayPause(): Promise<void> {
     const nextStep = pausedAt >= 0 ? (pausedAt + 1) % totalSteps : 0;
     transportReadout.textContent = `Paused · Bar ${Math.floor(nextStep / barLen) + 1} · Step ${(nextStep % barLen) + 1}`;
     transportSubreadout.textContent = `${studio.groove.name} · ${studio.bpm} BPM · press Resume to continue.`;
-    cycleProgressFill.style.transform = 'scaleX(0)';
+    setProgressScale(0);
     return;
   }
 
@@ -1106,7 +1180,7 @@ async function handlePlayPause(): Promise<void> {
     lastStepEventTime = 0;
     transportReadout.textContent = 'Starting…';
     transportSubreadout.textContent = `${studio.groove.name} · ${studio.bpm} BPM · ${studio.meter.metricLabel}`;
-    cycleProgressFill.style.transform = 'scaleX(0)';
+    setProgressScale(0);
     syncPlayButton();
   } catch (error) {
     notifyAudioError(error);
@@ -1152,25 +1226,44 @@ function setBpm(next: number): void {
 /* Animation loop                                                     */
 /* ------------------------------------------------------------------ */
 
-function animationFrame(): void {
-  if (engine.transportState === 'playing') {
-    const due = engine.pollDueSteps();
-    if (due.length > 0) {
-      const event = due[due.length - 1];
-      currentPlayheadStep = event.step;
-      lastStepEventTime = event.time;
-      applyPlayheadHighlight(event.step);
-      updatePlayingReadout(event.step, event.cycle);
-    }
-    if (currentPlayheadStep >= 0) {
-      const totalSteps = grooveLength(studio.groove);
-      const stepDur = cycleDurationSeconds(studio.meter, studio.bpm, totalSteps) / totalSteps;
-      const elapsed = Math.max(0, engine.currentGridTime - lastStepEventTime);
-      const fraction = stepDur > 0.001 ? Math.min(1, elapsed / stepDur) : 0;
-      const progress = clamp((currentPlayheadStep + fraction) / totalSteps, 0, 1);
-      cycleProgressFill.style.transform = `scaleX(${progress.toFixed(4)})`;
-    }
+/**
+ * Push audio-clock state into the position readout, playhead and progress bar.
+ * Runs on every animation frame AND on each scheduler wake-up (25 ms), so the
+ * counter keeps advancing when requestAnimationFrame is paused or throttled
+ * (for example while the window is occluded) even though audio keeps playing.
+ */
+function updateTransportVisuals(): void {
+  if (engine.transportState !== 'playing') return;
+  const due = engine.pollDueSteps();
+  if (due.length > 0) {
+    const event = due[due.length - 1];
+    currentPlayheadStep = event.step;
+    lastStepEventTime = event.time;
+    applyPlayheadHighlight(event.step);
+    updatePlayingReadout(event.step, event.cycle);
   }
+  if (currentPlayheadStep >= 0) {
+    const totalSteps = grooveLength(studio.groove);
+    const stepDur = cycleDurationSeconds(studio.meter, studio.bpm, totalSteps) / totalSteps;
+    const elapsed = Math.max(0, engine.currentGridTime - lastStepEventTime);
+    const fraction = stepDur > 0.001 ? Math.min(1, elapsed / stepDur) : 0;
+    const progress = clamp((currentPlayheadStep + fraction) / totalSteps, 0, 1);
+    setProgressScale(progress);
+  }
+}
+
+/** Exception-safe wrapper shared by the scheduler tick and the animation loop. */
+function tickTransportVisuals(): void {
+  try {
+    updateTransportVisuals();
+  } catch (error) {
+    console.error('[polyrhythm] transport visual update failed', error);
+  }
+}
+
+function animationFrame(): void {
+  tickTransportVisuals();
+  // Request the next frame even if an update failed, so the loop can never die silently.
   window.requestAnimationFrame(animationFrame);
 }
 
@@ -1235,6 +1328,10 @@ function wireEvents(): void {
   });
 
   resetGrooveBtn.addEventListener('click', resetCurrentGroove);
+
+  // Pattern view (test feature): switch between the sequencer grid and the read-only sheet.
+  viewSequencerBtn.addEventListener('click', () => setPatternView('sequencer'));
+  viewSheetBtn.addEventListener('click', () => setPatternView('sheet'));
 
   addLaneBtn.addEventListener('click', () => {
     const lane = addLaneSelect.value as LaneId;
@@ -1372,7 +1469,11 @@ function wireEvents(): void {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && saveTimer !== null) saveStateNow();
+    // Resync the position readout immediately when the page becomes visible again.
+    if (document.visibilityState === 'visible') tickTransportVisuals();
   });
+  window.addEventListener('focus', tickTransportVisuals);
+  window.addEventListener('pageshow', tickTransportVisuals);
 }
 
 /* ------------------------------------------------------------------ */

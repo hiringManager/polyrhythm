@@ -97,13 +97,21 @@
           <div id="groove-info" class="groove-info"></div>
 
           <div class="grid-toolbar">
-            <p class="grid-help">Each column is a 16th-note step. Brighter cells are played harder; dim cells are ghost notes; tall bars mark the start of each bar.</p>
-            <button id="reset-groove-btn" class="btn btn-small btn-quiet" type="button">Reset groove</button>
+            <p id="grid-help" class="grid-help">Each column is a 16th-note step. Brighter cells are played harder; dim cells are ghost notes; tall bars mark the start of each bar.</p>
+            <div class="grid-toolbar-actions">
+              <div class="view-toggle" role="group" aria-label="Pattern view">
+                <button id="view-sequencer-btn" class="view-toggle-btn is-active" type="button" aria-pressed="true">Sequencer</button>
+                <button id="view-sheet-btn" class="view-toggle-btn" type="button" aria-pressed="false">Sheet <span class="test-tag">test</span></button>
+              </div>
+              <button id="reset-groove-btn" class="btn btn-small btn-quiet" type="button">Reset groove</button>
+            </div>
           </div>
 
           <div id="grid-scroll" class="grid-scroll" role="region" tabindex="0" aria-label="Drum pattern grid. Scroll horizontally to reach all steps.">
             <div id="lane-grid" class="lane-grid"></div>
           </div>
+
+          <div id="sheet-view" class="sheet-view" hidden></div>
 
           <details id="edit-pattern" class="edit-panel">
             <summary><span>Edit pattern</span><span class="panel-badge">Lanes &amp; meter</span></summary>

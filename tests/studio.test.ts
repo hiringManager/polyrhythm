@@ -47,6 +47,14 @@ import {
   serializeProject,
 } from '../src/io';
 import { LANE_IDS, PROJECT_SCHEMA_VERSION, VOICES, type Groove, type LaneId, type VoiceId } from '../src/types';
+import {
+  SHEET_VOICE_NOTATION,
+  flagsForNoteTicks,
+  renderDrumSheetHtml,
+  renderDrumSheetSvg,
+  restForTicks,
+  sheetBeamChunks,
+} from '../src/sheet';
 
 const hitsAt = (groove: Groove, step: number, lane: LaneId) => groove.hitsByStep[step].filter((hit) => hit.lane === lane);
 const stepsWithLane = (groove: Groove, lane: LaneId): number[] =>
@@ -917,6 +925,152 @@ describe('Standard MIDI File export (24 PPQN)', () => {
   });
 });
 
+describe('sheet view (test feature)', () => {
+  it('maps every voice to a drum-key position without cross-lane collisions', () => {
+    expect(Object.keys(SHEET_VOICE_NOTATION).sort()).toEqual([...VOICES].sort());
+    for (const voice of VOICES) {
+      const notation = SHEET_VOICE_NOTATION[voice];
+      expect(notation.slot, voice).toBeGreaterThanOrEqual(-3);
+      expect(notation.slot, voice).toBeLessThanOrEqual(7);
+      expect(['normal', 'x', 'diamond'], voice).toContain(notation.head);
+    }
+    for (const left of VOICES) {
+      for (const right of VOICES) {
+        if (left === right || VOICE_INFO[left].lane === VOICE_INFO[right].lane) continue;
+        expect(SHEET_VOICE_NOTATION[left].slot, `${left} vs ${right}`).not.toBe(SHEET_VOICE_NOTATION[right].slot);
+      }
+    }
+    // Standard roles: filled heads for drums, x heads for cymbals/hats/hand percussion, diamond for ride bell.
+    expect(SHEET_VOICE_NOTATION.kick.head).toBe('normal');
+    expect(SHEET_VOICE_NOTATION.snare.head).toBe('normal');
+    expect(SHEET_VOICE_NOTATION.highTom.head).toBe('normal');
+    expect(SHEET_VOICE_NOTATION.lowTom.head).toBe('normal');
+    expect(SHEET_VOICE_NOTATION.hatClosed.head).toBe('x');
+    expect(SHEET_VOICE_NOTATION.ride.head).toBe('x');
+    expect(SHEET_VOICE_NOTATION.crash.head).toBe('x');
+    expect(SHEET_VOICE_NOTATION.rideBell.head).toBe('diamond');
+    expect(SHEET_VOICE_NOTATION.crossStick.head).toBe('x');
+    expect(SHEET_VOICE_NOTATION.highTom.slot).toBeLessThan(SHEET_VOICE_NOTATION.snare.slot);
+    expect(SHEET_VOICE_NOTATION.snare.slot).toBeLessThan(SHEET_VOICE_NOTATION.lowTom.slot);
+    expect(SHEET_VOICE_NOTATION.lowTom.slot).toBeLessThan(SHEET_VOICE_NOTATION.kick.slot);
+  });
+
+  it('beams by pulse grouping and picks flags/rests from 24-PPQN durations', () => {
+    expect(sheetBeamChunks(getBuiltinMeter('meter-44')!).map((chunk) => chunk.steps)).toEqual([4, 4, 4, 4]);
+    const chunks78 = sheetBeamChunks(getBuiltinMeter('meter-78')!);
+    expect(chunks78.map((chunk) => chunk.steps)).toEqual([2, 2, 2, 2, 2, 2, 2]);
+    expect(chunks78.map((chunk) => chunk.start)).toEqual([0, 2, 4, 6, 8, 10, 12]);
+    expect(sheetBeamChunks(getBuiltinMeter('meter-54')!).map((chunk) => chunk.steps)).toEqual([4, 4, 4, 4, 4]);
+    const chunks516 = sheetBeamChunks(getBuiltinMeter('meter-516')!);
+    expect(chunks516.map((chunk) => chunk.steps)).toEqual([2, 3]);
+    expect(chunks516.map((chunk) => chunk.start)).toEqual([0, 2]);
+    expect(flagsForNoteTicks(24)).toBe(0);
+    expect(flagsForNoteTicks(12)).toBe(1);
+    expect(flagsForNoteTicks(6)).toBe(2);
+    expect(flagsForNoteTicks(3)).toBe(3);
+    expect(restForTicks(24)).toEqual({ kind: 'quarter', dotted: false });
+    expect(restForTicks(12)).toEqual({ kind: 'eighth', dotted: false });
+    expect(restForTicks(18)).toEqual({ kind: 'eighth', dotted: true });
+    expect(restForTicks(6)).toEqual({ kind: '16th', dotted: false });
+    expect(restForTicks(3)).toEqual({ kind: '32nd', dotted: false });
+  });
+
+  it('renders the default groove as staff notation with every hit, ghost pairs and playhead columns', () => {
+    const meter = getBuiltinMeter('meter-44')!;
+    const groove = getBuiltinGroove('fusion-44-pocket')!;
+    const svg = renderDrumSheetSvg(meter, groove, 100);
+    const html = renderDrumSheetHtml(meter, groove, 100);
+    const hits = groove.hitsByStep.flat();
+    const ghostHits = hits.filter((hit) => hit.velocity < 0.5).length;
+    expect(svg.startsWith('<svg ')).toBe(true);
+    expect(svg.endsWith('</svg>')).toBe(true);
+    // One note group per hit, one ghost parenthesis pair per ghost note.
+    expect((svg.match(/<g class="sheet-note[ "]/g) ?? []).length).toBe(hits.length);
+    expect((svg.match(/class="sheet-ghost"/g) ?? []).length).toBe(ghostHits * 2);
+    expect((svg.match(/class="sheet-step"/g) ?? []).length).toBe(grooveLength(groove));
+    expect(svg).toContain('data-sheet-step="0"');
+    expect(svg).toContain(`data-sheet-step="${grooveLength(groove) - 1}"`);
+    // Two bars → two staff systems, five lines each, a clef and stacked 4/4 numbers in each.
+    expect((svg.match(/class="sheet-system"/g) ?? []).length).toBe(2);
+    expect((svg.match(/class="sheet-staff-line"/g) ?? []).length).toBe(10);
+    expect((svg.match(/class="sheet-clef"/g) ?? []).length).toBe(2);
+    expect((svg.match(/class="sheet-timesig"/g) ?? []).length).toBe(4);
+    expect((svg.match(/class="sheet-group-label"/g) ?? []).length).toBe(8);
+    expect(svg).toContain('>Bar 1</text>');
+    expect(svg).toContain('>Bar 2</text>');
+    expect(svg).toContain('= 100 BPM');
+    expect(svg).not.toContain('class="sheet-flag"'); // every hit in this groove sits inside a beamed group
+    expect(html).toContain('Drum sheet · test feature · read-only');
+    expect(html).toContain('4/4 Fusion Pocket');
+    expect(html).toContain('class="sheet-legend"');
+    for (const label of ['Kick', 'Snare', 'Closed hi-hat', 'High tom', 'Low tom', 'Ride cymbal']) {
+      expect(html, label).toContain(label);
+    }
+  });
+
+  it('escapes imported names, shows odd meters and polyrhythm ratios, and fills silent chunks with rests', () => {
+    const meter78 = getBuiltinMeter('meter-78')!;
+    const svg78 = renderDrumSheetSvg(meter78, getBuiltinGroove('prog-78-drive')!, 132);
+    expect(svg78).toContain('>7</text>');
+    expect(svg78).toContain('>8</text>');
+    expect(svg78).toContain('= 132 BPM');
+    expect(svg78).toContain('>2<');
+    expect(svg78).toContain('>3<');
+    // Polyrhythm meters show their ratio instead of a stacked time signature.
+    const poly34Meter = getBuiltinMeter('meter-poly-34')!;
+    const svg34 = renderDrumSheetSvg(poly34Meter, getBuiltinGroove('poly-34-pocket')!, 100);
+    expect(svg34).toContain('sheet-timesig-ratio');
+    expect(svg34).toContain('>3:4</text>');
+    const meter45 = makePolyrhythmMeter(4, 5);
+    const svg45 = renderDrumSheetSvg(meter45, makePolyrhythmGroove(meter45), 100);
+    expect(svg45).toContain('>4:5</text>');
+    expect(svg45).toContain('<g class="sheet-note');
+    // Hostile imported names are escaped in the markup, SVG title and attributes.
+    const hostile = cloneGroove(getBuiltinGroove('fusion-44-pocket')!);
+    hostile.name = '<script>alert("x")</script> & friends';
+    hostile.style = '"><img src=x onerror=alert(1)>';
+    const hostileHtml = renderDrumSheetHtml(getBuiltinMeter('meter-44')!, hostile, 100);
+    expect(hostileHtml).not.toContain('<script>alert');
+    expect(hostileHtml).not.toContain('<img src=x');
+    expect(hostileHtml).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; friends');
+    // A silent phrase has no notes, one rest per silent chunk, and a legend placeholder.
+    const meter44 = getBuiltinMeter('meter-44')!;
+    const silent: Groove = {
+      id: 'silent-test',
+      meterId: 'meter-44',
+      name: 'Silent',
+      style: 'Test',
+      description: 'Silent test phrase.',
+      counting: 'No hits.',
+      bars: 1,
+      hitsByStep: Array.from({ length: 16 }, () => []),
+      lanes: ['kick'],
+    };
+    const silentSvg = renderDrumSheetSvg(meter44, silent, 100);
+    expect((silentSvg.match(/class="sheet-rest-stroke"/g) ?? []).length).toBe(4);
+    expect(silentSvg).not.toContain('<g class="sheet-note');
+    expect(renderDrumSheetHtml(meter44, silent, 100)).toContain('No hits in this phrase yet.');
+  });
+
+  it('adds the Sheet (test) view as a toggle without replacing the sequencer or fixing counter to rAF alone', () => {
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    expect(html).toContain('id="view-sequencer-btn"');
+    expect(html).toContain('id="view-sheet-btn"');
+    expect(html).toContain('id="sheet-view" class="sheet-view" hidden');
+    expect(html).toContain('id="grid-scroll"');
+    expect(html).toContain('id="lane-grid"');
+    expect(html).toContain('Sheet <span class="test-tag">test</span>');
+    const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    expect(mainSource).toContain('renderDrumSheetHtml(studio.meter, studio.groove, studio.bpm)');
+    expect(mainSource).toContain("setPatternView('sheet')");
+    expect(mainSource).toContain('onTick: tickTransportVisuals');
+    expect(mainSource).toContain('window.requestAnimationFrame(animationFrame)');
+    const engineSource = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/engine.ts'), 'utf8');
+    expect(engineSource).toContain('onTick');
+    expect(engineSource).toContain('this.callbacks.onTick?.()');
+  });
+});
+
 describe('copy and product focus', () => {
   it('keeps the product language Western, drum-focused, properly attributed and free of accent leftovers', () => {
     const files = [
@@ -933,6 +1087,7 @@ describe('copy and product focus', () => {
       'src/audio/engine.ts',
       'src/audio/presets.ts',
       'src/audio/sampleManifest.ts',
+      'src/sheet.ts',
       'src/styles.css',
     ];
     const forbiddenEastern = /\b(tabla|tablas|teental|tintal|theka|bols?|khali|bayan|dayan|matras?|vibhagas?|aksak|mmiron|hindustani|carnatic|sargam)\b/i;

@@ -30,6 +30,8 @@ import { SAMPLE_VARIANTS } from './sampleManifest';
 
 export interface EngineCallbacks {
   onStatus?: (status: EngineStatus, detail?: string) => void;
+  /** Runs after every scheduler wake-up while playing, so visuals stay live even if rAF is throttled. */
+  onTick?: () => void;
 }
 
 interface VoiceHandle {
@@ -610,6 +612,13 @@ export class JamEngine {
         this.scheduleAhead();
       } catch (error) {
         console.error('[polyrhythm] scheduler error', error);
+      }
+      if (this.stateValue === 'playing') {
+        try {
+          this.callbacks.onTick?.();
+        } catch (error) {
+          console.error('[polyrhythm] tick handler error', error);
+        }
       }
     }, SCHEDULER_INTERVAL_MS);
   }
