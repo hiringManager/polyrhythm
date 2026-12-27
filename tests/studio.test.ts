@@ -1071,6 +1071,60 @@ describe('sheet view (test feature)', () => {
   });
 });
 
+describe('dark default theme, full stop and sequencer number sizing', () => {
+  it('ships dark mode as the default theme with an optional light toggle', () => {
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    expect(html).toContain('<html lang="en" data-theme="dark">');
+    expect(html).toContain('<meta name="theme-color" content="#12110f" />');
+    expect(html).toContain('id="theme-toggle"');
+    expect(html).toMatch(/id="theme-toggle"[^>]*aria-pressed="true"/);
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    const darkRoot = css.indexOf('color-scheme: dark;');
+    const lightOverride = css.indexOf(':root[data-theme="light"]');
+    expect(darkRoot).toBeGreaterThan(-1);
+    expect(lightOverride).toBeGreaterThan(darkRoot);
+    expect(css.slice(darkRoot, lightOverride)).toContain('--paper: #12110f;');
+    expect(css.slice(darkRoot, lightOverride)).not.toContain('color-scheme: light');
+    expect(css.slice(lightOverride)).toContain('color-scheme: light;');
+    const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    expect(mainSource).toContain("const THEME_KEY = 'polyrhythm.theme';");
+    expect(mainSource).toContain("getItem(THEME_KEY) === 'light' ? 'light' : 'dark'");
+    expect(mainSource).toContain('applyTheme(readStoredTheme(), false)');
+    expect(mainSource).toContain("applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light', true)");
+  });
+
+  it('makes Stop silence the optional drone, update its controls and persist the change', () => {
+    const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    const start = mainSource.indexOf('function handleStop(): void {');
+    expect(start).toBeGreaterThan(-1);
+    const end = mainSource.indexOf('\n}\n', start);
+    const handleStop = mainSource.slice(start, end);
+    expect(handleStop).toContain('engine.stop();');
+    expect(handleStop).toContain('studio.drone.enabled = false;');
+    expect(handleStop).toContain('droneEnabled.checked = false;');
+    expect(handleStop).toContain('renderDroneLabels();');
+    expect(handleStop).toContain('syncEngineDrone();');
+    expect(handleStop).toContain('scheduleSave();');
+  });
+
+  it('fits sequencer columns to the available width with a 24 px floor so step numbers never collide', () => {
+    const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    expect(mainSource).toContain('const MIN_CELL_SIZE = 24;');
+    expect(mainSource).toContain('const MAX_CELL_SIZE = 54;');
+    expect(mainSource).toContain('function cellSizeForGrid(steps: number): number');
+    expect(mainSource).toContain('gridScroll.clientWidth');
+    expect(mainSource).toContain('applyGridSizing()');
+    expect(mainSource).toContain('new ResizeObserver(() => applyGridSizing())');
+    expect(mainSource).not.toContain('cellSizeForSteps');
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    const stepHeadStart = css.indexOf('.step-head {');
+    const stepHead = css.slice(stepHeadStart, css.indexOf('.step-head.is-pulse-start', stepHeadStart));
+    expect(stepHead).toContain('overflow: hidden;');
+    expect(stepHead).toContain('font-variant-numeric: tabular-nums;');
+    expect(stepHead).toContain('white-space: nowrap;');
+  });
+});
+
 describe('copy and product focus', () => {
   it('keeps the product language Western, drum-focused, properly attributed and free of accent leftovers', () => {
     const files = [

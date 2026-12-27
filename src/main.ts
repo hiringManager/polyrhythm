@@ -63,6 +63,7 @@ import {
 /* ------------------------------------------------------------------ */
 
 const STUDIO_KEY = 'polyrhythm.studio.v4';
+const THEME_KEY = 'polyrhythm.theme';
 const LEGACY_STORAGE_KEYS = ['polyrhythm.studio.v1', 'polyrhythm.studio.v2', 'polyrhythm.studio.v3', 'polyrhythm.practice.v1'];
 const LANE_ORDER = LANE_IDS;
 const SUBDIVISION_OPTIONS: Record<BeatUnit, number[]> = { 4: [1, 2, 3, 4, 6, 8, 12, 24], 8: [1, 2, 3, 4, 6, 12], 16: [1, 2, 3, 6] };
@@ -78,6 +79,7 @@ function byId<T extends HTMLElement>(id: string): T {
   return element as T;
 }
 
+const themeToggle = byId<HTMLButtonElement>('theme-toggle');
 const offlineStatusEl = byId<HTMLSpanElement>('offline-status');
 const offlineStatusTextEl = byId<HTMLSpanElement>('offline-status-text');
 const audioStatusEl = byId<HTMLSpanElement>('audio-status');
@@ -275,6 +277,35 @@ function scheduleSave(): void {
       showToast('Could not save to this browser — the session still works in memory.', 'error');
     }
   }, 300);
+}
+
+/* ------------------------------------------------------------------ */
+/* Theme (dark by default, light optional)                            */
+/* ------------------------------------------------------------------ */
+
+type ThemeName = 'dark' | 'light';
+
+function readStoredTheme(): ThemeName {
+  try {
+    return window.localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+function applyTheme(theme: ThemeName, persist: boolean): void {
+  document.documentElement.dataset.theme = theme;
+  themeToggle.setAttribute('aria-pressed', String(theme === 'dark'));
+  themeToggle.title = theme === 'dark' ? 'Dark mode is on — switch to light' : 'Light mode is on — switch to dark';
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) meta.content = theme === 'dark' ? '#12110f' : '#ebe7de';
+  if (persist) {
+    try {
+      window.localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // localStorage can be unavailable in private or hardened contexts
+    }
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -572,16 +603,29 @@ const DEFAULT_GRID_HELP =
   'Each column is a 16th-note step. Brighter cells are played harder; dim cells are ghost notes; tall bars mark the start of each bar.';
 const SHEET_GRID_HELP =
   'Sheet view (test feature): a read-only staff-notation rendering of this phrase. Switch back to Sequencer to edit hits; Reset groove and tempo still apply here.';
+/** Never squeeze a step column below this width: long phrases scroll instead of letting numbers collide. */
+const MIN_CELL_SIZE = 24;
+const MAX_CELL_SIZE = 54;
+const FALLBACK_GRID_WIDTH = 1080;
+let renderedGridSteps = 0;
 
-function cellSizeForSteps(steps: number): number {
-  if (steps <= 12) return 46;
-  if (steps <= 16) return 40;
-  if (steps <= 20) return 34;
-  if (steps <= 24) return 28;
-  if (steps <= 32) return 22;
-  if (steps <= 40) return 19;
-  if (steps <= 52) return 17;
-  return 15;
+function gridLabelWidth(): number {
+  const parsed = Number.parseFloat(getComputedStyle(laneGrid).getPropertyValue('--label-w'));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 104;
+}
+
+/** Fit columns to the available sequencer width (24–54 px); wider phrases keep 24 px and scroll. */
+function cellSizeForGrid(steps: number): number {
+  const width = gridScroll.clientWidth > 0 ? gridScroll.clientWidth : FALLBACK_GRID_WIDTH;
+  const available = width - gridLabelWidth() - 6;
+  const fit = Math.floor(available / Math.max(1, steps));
+  return Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, fit));
+}
+
+function applyGridSizing(): void {
+  if (renderedGridSteps <= 0) return;
+  const cellSize = cellSizeForGrid(renderedGridSteps);
+  laneGrid.style.setProperty('--cell-size', `${cellSize}px`);
 }
 
 function levelFor(velocity: number): 'ghost' | 'soft' | 'normal' | 'accent' {
@@ -716,9 +760,9 @@ function renderGrid(): void {
     }
   }
 
-  const cellSize = cellSizeForSteps(steps);
+  renderedGridSteps = steps;
   laneGrid.style.setProperty('--steps', String(steps));
-  laneGrid.style.setProperty('--cell-size', `${cellSize}px`);
+  applyGridSizing();
 
   reapplyPlayheadHighlight();
 }
@@ -832,6 +876,7 @@ function setPatternView(view: 'sequencer' | 'sheet'): void {
   viewSheetBtn.setAttribute('aria-pressed', String(sheet));
   gridHelp.textContent = sheet ? SHEET_GRID_HELP : DEFAULT_GRID_HELP;
   if (sheet) renderSheet();
+  else applyGridSizing();
   reapplyPlayheadHighlight();
 }
 
@@ -1193,6 +1238,14 @@ async function handlePlayPause(): Promise<void> {
 
 function handleStop(): void {
   engine.stop();
+  // Stop is a full stop: silence the optional drone too and reflect it in the drone controls.
+  if (studio.drone.enabled) {
+    studio.drone.enabled = false;
+    droneEnabled.checked = false;
+    renderDroneLabels();
+    syncEngineDrone();
+    scheduleSave();
+  }
   clearPlayheadHighlight();
   lastStepEventTime = 0;
   syncPlayButton();
@@ -1278,6 +1331,18 @@ function wireEvents(): void {
     if (event.repeat || ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(event.key)) return;
     void requestUnlock().catch((error: unknown) => notifyAudioError(error));
   }, { capture: true, once: true });
+
+  themeToggle.addEventListener('click', () => {
+    applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light', true);
+  });
+
+  // Keep sequencer columns fitted to the available width (numbers never squeeze into each other).
+  if (typeof ResizeObserver !== 'undefined') {
+    const gridObserver = new ResizeObserver(() => applyGridSizing());
+    gridObserver.observe(gridScroll);
+  } else {
+    window.addEventListener('resize', applyGridSizing);
+  }
 
   playBtn.addEventListener('click', () => { void handlePlayPause(); });
   stopBtn.addEventListener('click', handleStop);
@@ -1488,6 +1553,7 @@ function boot(): void {
     // storage unavailable; nothing to clean up
   }
 
+  applyTheme(readStoredTheme(), false);
   registerServiceWorker();
   wireEvents();
 

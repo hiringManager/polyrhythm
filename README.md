@@ -7,7 +7,7 @@ An offline-first, static drum studio for Western fusion and progressive rock. Th
 ```bash
 npm install
 npm run dev       # http://127.0.0.1:5173
-npm test          # 40 meter, groove, tempo, sample-kit, sheet-view, JSON, MIDI and copy checks
+npm test          # 43 meter, groove, tempo, sample-kit, sheet-view, theme/stop/sizing, JSON, MIDI and copy checks
 npm run build     # type-check + static build into dist/
 npm run preview   # serve the production build at http://127.0.0.1:4173
 ```
@@ -23,6 +23,8 @@ Open the page and press **Play**. The first gesture loads the local kit (70 smal
 - **No automatic crash cymbal.** Grooves do not open with a ringing cymbal. Ride cymbal and hats carry the time; the crash sample exists for manual edits and in the MIDI map, but no built-in groove uses it.
 - **Polyrhythm is opt-in.** The Polyrhythm panel defaults to **No polyrhythm**. Building a ratio loads a polyrhythm etude (the 3:4 one is a two-bar phrase); choosing **No polyrhythm** returns to your last straight groove.
 - **Drums first, few controls.** Time signature & groove, Play and Tempo are the whole main screen. Pattern editing, the polyrhythm builder and the optional practice drone are collapsed panels.
+- **Dark by default.** The studio opens in a warm dark theme. A compact **Dark mode** toggle in the header switches to the light theme and remembers the choice (`polyrhythm.theme`, kept out of project JSON). The transport stays dark in both themes.
+- **Stop means stop.** The Stop button halts playback, clears active drum voices and also silences the optional drone, flipping its switch and badge off and saving that state.
 
 ## Tempo
 
@@ -118,11 +120,12 @@ The kit is **AVL Drumkits “Red Zeppelin”** (5-piece) by **Glen MacArthur**, 
 - **Loading:** `unlock()` loads the 70 WAVs with a 6-way fetch/decode pool; the status pill shows "Loading drum kit n / 70" and then "Audio ready". The service worker precaches all 80 emitted files for offline use.
 - **Scheduler:** a 25 ms `setInterval` is only a wake-up; `scheduleAhead()` books 100 ms ahead on `ctx.currentTime` timestamps. Late wake-ups drop missed time instead of bursting. BPM changes apply to the next unscheduled step; changing meter or phrase length restarts cleanly from step 0. Pause/Stop ramp active voices to silence and stop their sources.
 - **Position readout and playhead:** the counter, step highlight and progress bar are driven from the audio clock by both `requestAnimationFrame` and the scheduler's 25 ms wake-up (`onTick`). Animation frames are paused or throttled when a window is occluded or a tab is in the background while audio keeps playing; the timer path keeps the readout advancing anyway, and visibility/focus resyncs pick up immediately on return. The rAF loop is exception-safe so it can never silently stop, and the progress bar is only written when its value changes.
-- **Optional drone:** root (C3–B3) + perfect fifth + octave, five detuned oscillators, HPF 120 Hz, LFO locked to the phrase length, and a duck on each downbeat / firm kick. Off by default.
+- **Optional drone:** root (C3–B3) + perfect fifth + octave, five detuned oscillators, HPF 120 Hz, LFO locked to the phrase length, and a duck on each downbeat / firm kick. Off by default. It can be switched on while the transport is stopped for a pitch reference, and pressing **Stop** silences it and turns it off.
 
 ## Editing
 
 - Click any grid cell to add or remove a hit at normal velocity (0.8). Shift-click, right-click or Delete removes a hit. Added hits use the lane's default voice (Kick, Snare, Closed hi-hat, High tom, Tambourine, Ride cymbal).
+- Sequencer columns size to the available width (up to 54 px) with a **24 px minimum**; longer phrases keep 24 px columns and scroll horizontally instead of squeezing step numbers into one another. Column sizing re-fits automatically when the window or panel resizes and when switching back from Sheet view. Step numbers use tabular figures and clip inside their column as a safeguard.
 - **Reset groove** restores the authored built-in pattern (or regenerates the polyrhythm / starter groove).
 - The **Time signature & groove** menu lists all built-in phrases grouped by family (Common time, Odd & compound, 16th-note riffs); edited built-ins are marked `· edited`, and custom meters or edited polyrhythms appear under **Current**.
 - The **Edit pattern** panel adds a missing lane or rebuilds a custom meter.
@@ -140,7 +143,7 @@ The **Sequencer | Sheet test** toggle sits in the pattern toolbar. The sequencer
 
 ## Persistence, offline and export
 
-- **localStorage:** `polyrhythm.studio.v4` stores the meter, groove, global BPM, master volume and drone. Retired keys (`polyrhythm.studio.v1`–`v3`, `polyrhythm.practice.v1`) are removed on boot. Saves are debounced; bad stored data falls back to defaults.
+- **localStorage:** `polyrhythm.studio.v4` stores the meter, groove, global BPM, master volume and drone; `polyrhythm.theme` stores the theme choice (`dark` if unset or invalid). Retired keys (`polyrhythm.studio.v1`–`v3`, `polyrhythm.practice.v1`) are removed on boot. Saves are debounced; bad stored data falls back to defaults.
 - **JSON:** `{ kind: "polyrhythm-jam-project", schemaVersion: 4, exportedAt, sampleKitVersion, studio }` with `studio.version = 2`. Import validates meter invariants, groove bars/length/lanes/voices/velocities, polyrhythm metadata, BPM, volume and drone with clear errors and no partial mutation. Older schema versions are rejected. Files over 4 MB are refused.
 - **MIDI:** format 0, 24 PPQN, channel 10, one phrase. Includes track name, tempo (from the global BPM), time signature (bar length), note-ons/offs with velocities derived from hit velocity (`round(velocity × 127)`), and voice-appropriate note lengths (1 step; 2 for open hats and ride bells; 3 for crash). GM notes: kick 36, snare 38, cross-stick 37, closed hat 42, open hat 46, pedal hat 44, crash 49, ride 51, ride bell 53, high tom 50, low tom 45, tambourine 54, cowbell 56, clap 39.
 - **Service worker:** `vite.config.ts` emits `dist/sw.js` with a fingerprinted precache list of every emitted file (80 files: app shell, icons, manifest, sample manifest, 70 kit WAVs). URLs are relative so the app works under `https://<user>.github.io/<repo>/`. Offline reloads are served cache-first.
@@ -162,7 +165,7 @@ public/samples/kit/*.wav   70 trimmed AVL Red Zeppelin samples (CC-BY-SA 3.0 der
 public/samples/manifest.json   Runtime-readable sample manifest with attribution
 public/icon.svg, icon-*.png, manifest.webmanifest   local PWA assets
 scripts/prepare_samples.py Reproducible download/trim/manifest generator for the kit
-tests/studio.test.ts       40 Vitest checks
+tests/studio.test.ts       43 Vitest checks
 .github/workflows/deploy.yml   build, test, deploy dist/ to GitHub Pages
 README.md, THIRD_PARTY_NOTICES.md
 ```
@@ -192,7 +195,7 @@ The script downloads the 70 source FLACs, writes the trimmed WAVs to `public/sam
 
 ## Verification
 
-`npm test` covers 40 checks:
+`npm test` covers 43 checks:
 
 - structural validity, the full 25-meter table, signature coverage (2/4 through 17/16), grouping variants and 24-PPQN timing for one- and two-bar phrases;
 - global tempo regulation (clamping, rounding, no per-groove tempo fields, default 100 BPM);
@@ -203,6 +206,7 @@ The script downloads the 70 source FLACs, writes the trimmed WAVs to `public/sam
 - JSON round-trip at schema v4 (including `sampleKitVersion`), pristine detection, retired schema rejection, malformed/hostile input rejection and stored-state rejection;
 - MIDI header/tempo/time signatures/note timing/velocities/lengths for 4/4, odd, compound, 16th-note and polyrhythm phrases, including identical notes at different global tempos and the ride/ride-bell/percussion note map;
 - the sheet view: every voice mapped to a non-colliding drum-key slot, pulse grouping/beam chunks, flags and rests by 24-PPQN duration, one note group per hit, ghost-note parentheses, clef/staff/time-signature/tempo/bar markup, polyrhythm ratios, XML escaping of hostile imported names, silent-phrase rests, and the Sequencer/Sheet toggle keeping the grid intact while wiring the timer-backed transport readout;
+- the dark-by-default theme (dark token block before the light override, `data-theme="dark"` markup, header toggle and stored preference), Stop silencing and persisting the drone off, and responsive sequencer column sizing (24 px floor, width fitting, ResizeObserver, tabular non-overflowing step numbers);
 - a copy check keeping the product Western, drum-focused, properly attributed (AVL Drumkits / Glen MacArthur / CC-BY-SA) and free of old accent terminology.
 
 Manual checklist:
@@ -214,8 +218,9 @@ Manual checklist:
 5. Click grid cells to add/remove hits; Reset groove restores the authoring; Edit pattern can add a tom or percussion lane and rebuild a custom meter without changing tempo.
 6. Click **Sheet test** in the pattern toolbar → the staff-notation sheet replaces the grid; notes, beams, rests, grouping brackets, legend and tempo match the phrase. While playing, the highlighted sheet column follows the counter. Pick another meter/groove, tweak the tempo or edit hits, then return to **Sequencer** → the grid still works as before.
 7. Export JSON/MIDI and import the JSON; reload → state restores. In a production build, wait for **Offline ready**, go offline and reload → the app and kit still work.
-8. Toggle the optional drone in its panel → root/fifth pad plays with the groove; turn it off for dry drums.
+8. Toggle the optional drone in its panel → root/fifth pad plays (even while stopped); press **Stop** → the drone is silenced and the switch/badge flip to Off.
 9. Play a phrase while the window is partly covered or in the background → audio keeps time and the position counter/playhead keep advancing (no freeze at bar or phrase ends).
+10. First load is dark; the header **Dark mode** toggle switches to light and back, and the choice survives a reload. In Sequencer view, step numbers have clear space at desktop widths (4/4 → 30 px columns, 5/4 → 24 px, 17/16 → 28 px) and long phrases scroll horizontally instead of colliding.
 
 ## Browser notes
 
