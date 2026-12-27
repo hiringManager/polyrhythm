@@ -413,10 +413,17 @@ h3 {
 
 .tempo-block {
   display: flex;
+  flex: 0 1 250px;
   flex-direction: column;
   gap: 4px;
+  min-width: 220px;
   padding-left: 18px;
   border-left: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.tempo-slider {
+  width: 100%;
+  margin-top: 1px;
 }
 
 .transport .micro-label {
@@ -689,32 +696,50 @@ input::placeholder {
 
 .pattern-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr);
   gap: 12px;
   align-items: start;
 }
 
+.ratio-field {
+  grid-column: 1 / -1;
+}
+
 .ratio-row {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
 }
 
 .ratio-row select {
-  flex: 1 1 auto;
+  flex: 1 1 280px;
   min-width: 0;
+  max-width: 420px;
 }
 
 .ratio-row .btn {
   flex: 0 0 auto;
 }
 
+.ratio-field .field-hint {
+  display: block;
+  margin-top: 4px;
+}
+
 .custom-ratio {
   display: flex;
   align-items: center;
   gap: 5px;
+  margin-left: auto;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 10.5px;
+  transition: opacity 0.12s ease;
+}
+
+.custom-ratio.is-muted {
+  opacity: 0.62;
 }
 
 .custom-ratio label {
@@ -742,7 +767,7 @@ input::placeholder {
 }
 
 .custom-ratio .btn {
-  margin-left: auto;
+  margin-left: 4px;
   min-height: 28px;
   padding: 4px 8px;
   font-size: 11px;
@@ -1610,7 +1635,7 @@ input::placeholder {
     grid-template-columns: 1fr 1fr;
   }
 
-  .ratio-field {
+  .pattern-controls > .field:nth-child(3) {
     grid-column: 1 / -1;
   }
 

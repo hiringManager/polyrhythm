@@ -19,7 +19,13 @@ import {
   type SampleVariantDef,
   type VoiceRole,
 } from '../types';
-import { SAMPLE_VARIANTS } from './sampleManifest';
+import { DEFAULT_KIT_ID, SAMPLE_KITS, SAMPLE_VARIANTS, isDrumVoice } from './sampleManifest';
+
+/** Lane of a canonical drum voice, resolved through the default kit. */
+function voiceLane(voice: string): LaneId | undefined {
+  const variantId = SAMPLE_KITS[DEFAULT_KIT_ID]?.samples[voice];
+  return variantId ? SAMPLE_VARIANTS[variantId]?.lane : undefined;
+}
 
 export const PPQN = 24;
 export const LOOKAHEAD_MS = 100;
@@ -195,6 +201,17 @@ export function cycleDurationSeconds(meter: Meter, bpm: number): number {
   return meter.stepsPerCycle * stepDurationSeconds(meter, bpm);
 }
 
+/**
+ * Tempo regulation: round to a whole BPM and clamp into the groove's authored
+ * tempo window. Switching grooves keeps the current tempo whenever it already
+ * fits; only out-of-range tempos are pulled to the nearest bound.
+ */
+export function clampBpmToGroove(bpm: number, groove: Pick<Groove, 'bpmRange'>): number {
+  const [min, max] = groove.bpmRange;
+  const value = Number.isFinite(bpm) ? Math.round(bpm) : groove.bpmRange[0];
+  return Math.max(min, Math.min(max, value));
+}
+
 /** Swing only applies to the 16th-note-resolution grids (6 ticks per step in our bank). */
 export function effectiveSwingTicks(meter: Meter, groove: Pick<Groove, 'swingTicks'>): number {
   if (stepTicks(meter) !== 6) return 0;
@@ -342,9 +359,9 @@ export function validateGroove(groove: Groove, meter: Meter): string[] {
         }
         if (!isLaneId(hit.lane)) errors.push(`Step ${step + 1} hit ${index + 1} has an invalid lane.`);
         if (!isAccent(hit.accent)) errors.push(`Step ${step + 1} hit ${index + 1} has an invalid accent.`);
-        if (typeof hit.variant !== 'string' || !SAMPLE_VARIANTS[hit.variant]) {
-          errors.push(`Step ${step + 1} hit ${index + 1} references an unknown sample variant.`);
-        } else if (isLaneId(hit.lane) && SAMPLE_VARIANTS[hit.variant].lane !== hit.lane) {
+        if (typeof hit.variant !== 'string' || !isDrumVoice(hit.variant)) {
+          errors.push(`Step ${step + 1} hit ${index + 1} references an unknown voice or sample variant.`);
+        } else if (isLaneId(hit.lane) && voiceLane(hit.variant) !== hit.lane) {
           errors.push(`Step ${step + 1}: sample variant "${hit.variant}" belongs to a different lane.`);
         }
         if (hit.fill !== undefined && (typeof hit.fill !== 'number' || !Number.isFinite(hit.fill) || hit.fill < 0 || hit.fill > 100)) {
@@ -923,8 +940,9 @@ function addToms(grid: GrooveHit[][], hits: Array<[number, string]>): void {
   for (const [step, variant] of hits) addHit(grid, step, 'toms', variant, 'group');
 }
 
-function addCrash(grid: GrooveHit[][]): void {
-  addHit(grid, 0, 'cymbal', 'crash', 'apex');
+function addOpeningAccent(grid: GrooveHit[][]): void {
+  // A short, choked crash stab: it accents beat 1 without ringing through the bar.
+  addHit(grid, 0, 'cymbal', 'crashChoke', 'apex');
 }
 
 function addRideBell(grid: GrooveHit[][], steps: number[]): void {
@@ -1014,7 +1032,7 @@ function makeFusion44Pocket(): Groove {
   addBackbeats(grid, [4, 12]);
   addGhostSnare(grid, [7, 9, 15]);
   addEighthHats(grid, 16, { strongCells: [0, 4, 8, 12] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'fusion-44-pocket',
@@ -1026,7 +1044,7 @@ function makeFusion44Pocket(): Groove {
     counting:
       'Count 16ths: 1 e & a 2 e & a 3 e & a 4 e & a. Kick 1, 2&, 3& · Snare 2, 4 · Ghost snares 2a, 3e, 4a · 8th hats with 16th ghost hats · Ride bell on 3.',
     bpm: 104,
-    bpmRange: [88, 126],
+    bpmRange: [92, 124],
     density: 55,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1038,7 +1056,7 @@ function makeProg44Drive(): Groove {
   addBackbeats(grid, [4, 12]);
   addToms(grid, [[14, 'lowTom'], [15, 'highTom']]);
   addEighthHats(grid, 16, { strongCells: [0, 4, 8, 12] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'prog-44-drive',
@@ -1050,7 +1068,7 @@ function makeProg44Drive(): Groove {
     counting:
       'Kick 1, 2&, 4 (3+3+2 across the 8ths) · Snare 2, 4 · Toms 4&, 4a · 8th hats with 16th ghost hats · Ride bell on 3.',
     bpm: 112,
-    bpmRange: [96, 132],
+    bpmRange: [96, 128],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'toms', 'cymbal'],
   });
@@ -1063,7 +1081,7 @@ function makeProg44HalfTime(): Groove {
   addGhostSnare(grid, [3, 11, 15]);
   addToms(grid, [[14, 'lowTom']]);
   addEighthHats(grid, 16, { strongCells: [0, 8] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'prog-44-half-time',
@@ -1073,8 +1091,8 @@ function makeProg44HalfTime(): Groove {
     description:
       'A roomy half-time prog groove: the snare backbeat lands on beat 3 while the kick churns through 1, 2& and 3&. A low-tom pickup on 4& leads back to the top; ghost snares and ghost hats add grit as density rises.',
     counting: 'Kick 1, 2&, 3& · Snare 3 · Ghost snares 1a, 3a, 4a · Low tom 4& · 8th hats with 16th ghost hats · Ride bell on 3.',
-    bpm: 92,
-    bpmRange: [76, 108],
+    bpm: 90,
+    bpmRange: [76, 104],
     density: 50,
     lanes: ['kick', 'snare', 'hat', 'toms', 'cymbal'],
   });
@@ -1088,7 +1106,7 @@ function makeProg34Waltz(): Groove {
   addBackbeats(grid, [4]);
   addGhostSnare(grid, [7, 11]);
   addEighthHats(grid, 12, { strongCells: [0, 4, 8] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'prog-34-waltz',
@@ -1098,8 +1116,8 @@ function makeProg34Waltz(): Groove {
     description:
       'A waltz with a rock engine: kick on 1 and 3 plus a push on 3&, backbeat snare on 2, and 8th-note hats that carry the motion. Ghost snares on 2a and 3a and 16th ghost hats fill in with density.',
     counting: 'Kick 1, 3, 3& · Snare 2 · Ghost snares 2a, 3a · 8th hats with 16th ghost hats · Ride bell on 3.',
-    bpm: 132,
-    bpmRange: [108, 156],
+    bpm: 126,
+    bpmRange: [108, 144],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1111,7 +1129,7 @@ function makeProg24Drive(): Groove {
   addBackbeats(grid, [4]);
   addGhostSnare(grid, [7]);
   addEighthHats(grid, 8, { strongCells: [0, 4] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   return defineGroove(grid, {
     id: 'prog-24-drive',
     meterId: 'meter-24',
@@ -1120,8 +1138,8 @@ function makeProg24Drive(): Groove {
     description:
       'A short, punchy fusion cell: kick on 1, the “a” of 1 and the “and” of 2, a backbeat on 2, and a ghost-snare pickup on 2a. 8th hats with 16th ghost hats keep the engine running.',
     counting: 'Kick 1, 1a, 2& · Snare 2 · Ghost snare 2a · 8th hats with 16th ghost hats.',
-    bpm: 138,
-    bpmRange: [112, 168],
+    bpm: 132,
+    bpmRange: [112, 152],
     density: 40,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1135,7 +1153,7 @@ function makeProg54Drive32(): Groove {
   addBackbeats(grid, [4, 16]);
   addGhostSnare(grid, [11]);
   addEighthHats(grid, 20, { strongCells: [0, 4, 8, 12, 16], openCells: [14] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12]);
   return defineGroove(grid, {
     id: 'prog-54-drive-32',
@@ -1146,7 +1164,7 @@ function makeProg54Drive32(): Groove {
       'A 3+2 rock groove with a prog pulse: the 3-group moves kick–snare–kick (pulses 1, 2, 3) and the 2-group answers kick–snare (pulses 4, 5). 8th hats run throughout, with an open hat lifting into pulse 5 and a ghost-snare pickup on 3a.',
     counting: 'Group 1 (3): Kick 1, Snare 2, Kick 3. Group 2 (2): Kick 4, Snare 5. Open hat 4& · Ghost snare 3a · Ghost 16th hats.',
     bpm: 112,
-    bpmRange: [96, 132],
+    bpmRange: [96, 128],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1158,7 +1176,7 @@ function makeFusion54Sync32(): Groove {
   addBackbeats(grid, [4, 16]);
   addGhostSnare(grid, [11]);
   addEighthHats(grid, 20, { strongCells: [0, 4, 8, 12, 16], openCells: [14] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12]);
   return defineGroove(grid, {
     id: 'fusion-54-sync-32',
@@ -1169,7 +1187,7 @@ function makeFusion54Sync32(): Groove {
       'Kick anchors the 3+2 group starts on pulses 1 and 4, then syncopates with 2& and 5&. Snare stays on pulses 2 and 5, while 8th hats and an open hat on 4& keep the top moving.',
     counting: 'Kick 1, 2&, 4, 5& · Snare 2, 5 · Open hat 4& · Ghost snare 3a · Ghost 16th hats.',
     bpm: 108,
-    bpmRange: [92, 130],
+    bpmRange: [92, 126],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1181,7 +1199,7 @@ function makeFusion54Turn23(): Groove {
   addBackbeats(grid, [4, 16]);
   addGhostSnare(grid, [7, 11, 19]);
   addEighthHats(grid, 20, { strongCells: [0, 4, 8, 12, 16], openCells: [18] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'fusion-54-turn-23',
@@ -1191,8 +1209,8 @@ function makeFusion54Turn23(): Groove {
     description:
       'The 2+3 flip side of 5/4: kick hits both group starts (1 and 3) and pushes on 4&, snare answers on 2 and 5, and ghost snares tuck into 2a, 3a and 5a. An open hat on 5& spins the cycle back to the top.',
     counting: 'Grouped 2+3 (group starts on 1 and 3). Kick 1, 3, 4& · Snare 2, 5 · Ghost snares 2a, 3a, 5a · Open hat 5&.',
-    bpm: 116,
-    bpmRange: [96, 138],
+    bpm: 114,
+    bpmRange: [96, 130],
     density: 50,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1207,7 +1225,7 @@ function makeProg64Gallop(): Groove {
   addGhostSnare(grid, [7, 11, 19, 23]);
   addToms(grid, [[14, 'lowTom'], [22, 'highTom']]);
   addEighthHats(grid, 24, { strongCells: [0, 4, 8, 12, 16, 20] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12]);
   return defineGroove(grid, {
     id: 'prog-64-gallop',
@@ -1217,8 +1235,8 @@ function makeProg64Gallop(): Groove {
     description:
       'Two three-beat arcs make up the 6/4 cycle. Kick drives 1, 3, 4 and 6; snare answers on 2 and 5; low and high toms decorate the back half of each arc while 8th hats and ghost 16ths keep the gallop moving.',
     counting: 'Pulses 1–6 grouped 3+3. Kick 1, 3, 4, 6 · Snare 2, 5 · Ghost snares 2a, 3a, 5a, 6a · Toms 4& (low), 6& (high) · 8th hats with 16th ghost hats · Ride bell on 4.',
-    bpm: 120,
-    bpmRange: [96, 144],
+    bpm: 116,
+    bpmRange: [96, 136],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'toms', 'cymbal'],
   });
@@ -1230,7 +1248,7 @@ function makeProg74Drive(): Groove {
   addBackbeats(grid, [4, 20]);
   addGhostSnare(grid, [15, 27]);
   addEighthHats(grid, 28, { strongCells: [0, 4, 8, 12, 16, 20, 24], openCells: [26] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [16]);
   return defineGroove(grid, {
     id: 'prog-74-drive',
@@ -1240,8 +1258,8 @@ function makeProg74Drive(): Groove {
     description:
       'A rolling 4+3 prog groove: kick locks the group starts on beats 1 and 5, with extra pushes on 3 and 6&; snare lands on 2 and 6. 8th hats carry the long bar, an open hat on 7& lifts into the downbeat, and ghost snares sit on 4a and 7a.',
     counting: 'Pulses 1–7 grouped 4+3. Kick 1, 3, 5, 6& · Snare 2, 6 · Ghost snares 4a, 7a · Open hat 7& · Ghost 16th hats · Ride bell on 5.',
-    bpm: 118,
-    bpmRange: [92, 138],
+    bpm: 116,
+    bpmRange: [92, 132],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1253,7 +1271,7 @@ function makeProg94Cinematic(): Groove {
   addBackbeats(grid, [4, 16, 28]);
   addGhostSnare(grid, [11, 23, 35]);
   addEighthHats(grid, 36, { strongCells: [0, 4, 8, 12, 16, 20, 24, 28, 32], openCells: [34] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12, 24]);
   return defineGroove(grid, {
     id: 'prog-94-cinematic',
@@ -1264,8 +1282,8 @@ function makeProg94Cinematic(): Groove {
       'A slow, cinematic 9/4 built from three 3-beat arcs. Each arc starts with a kick and ends with a snare and a ghost-note pickup, with an extra kick on 3& pushing back to the top. Ride bells mark the second and third arcs; an open hat on 9& lifts into the next cycle.',
     counting:
       'Pulses 1–9 grouped 3+3+3. Kick 1, 3&, 4, 6&, 7, 9& · Snare 2, 5, 8 · Ghost snares 3a, 6a, 9a · Open hat 9& · 8th hats with 16th ghost hats · Ride bells on 4 and 7.',
-    bpm: 104,
-    bpmRange: [84, 124],
+    bpm: 100,
+    bpmRange: [84, 116],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1279,7 +1297,7 @@ function makeProg58Rush23(): Groove {
   addBackbeats(grid, [2, 6]);
   addGhostSnare(grid, [9]);
   addEighthHats(grid, 10, { strongCells: [0, 4] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   return defineGroove(grid, {
     id: 'prog-58-rush-23',
     meterId: 'meter-58',
@@ -1288,8 +1306,8 @@ function makeProg58Rush23(): Groove {
     description:
       'A brisk 5/8 (2+3) rush: kick on pulses 1 and 3 plus a 16th push into pulse 4, snare backbeats on pulses 2 and 4, and a ghost-snare pickup on 5a. Eighth-note hats with ghost 16ths keep the cycle airborne.',
     counting: 'Eighth pulses 1–5 grouped 2+3. Kick 1, 3, 4a · Snare 2, 4 · Ghost snare 5a · 8th hats with 16th ghost hats.',
-    bpm: 132,
-    bpmRange: [108, 160],
+    bpm: 126,
+    bpmRange: [108, 148],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1301,7 +1319,7 @@ function makeFusion58Lift32(): Groove {
   addBackbeats(grid, [4]);
   addGhostSnare(grid, [3, 9]);
   addEighthHats(grid, 10, { strongCells: [0, 6], openCells: [8] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   return defineGroove(grid, {
     id: 'fusion-58-lift-32',
     meterId: 'meter-58-32',
@@ -1310,8 +1328,8 @@ function makeFusion58Lift32(): Groove {
     description:
       'A long-short 5/8 (3+2) fusion figure: kick on pulses 1 and 4 with a lift into pulse 5, snare on pulse 3, and ghost snares on 2a and 5a. The open hat on pulse 5 spins into the next cycle.',
     counting: 'Eighth pulses 1–5 grouped 3+2. Kick 1, 4, 5 · Snare 3 · Ghost snares 2a, 5a · Open hat pulse 5 · Ghost 16th hats.',
-    bpm: 126,
-    bpmRange: [102, 156],
+    bpm: 122,
+    bpmRange: [102, 144],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1323,7 +1341,7 @@ function makeProg68Drive(): Groove {
   addBackbeats(grid, [6]);
   addGhostSnare(grid, [3, 9, 11]);
   addEighthHats(grid, 12, { strongCells: [0, 6], openCells: [10] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [6]);
   return defineGroove(grid, {
     id: 'prog-68-drive',
@@ -1333,8 +1351,8 @@ function makeProg68Drive(): Groove {
     description:
       'A driving 6/8 built on two dotted-quarter beats. Kick fires on pulses 1, 3, 4 and 6 while the snare lands on pulse 4; ghost snares on 2a, 5a and 6a and the open hat on pulse 6 push into the next bar.',
     counting: 'Eighth pulses 1–6 grouped 3+3. Kick 1, 3, 4, 6 · Snare 4 · Ghost snares 2a, 5a, 6a · Open hat pulse 6 · Ghost 16th hats · Ride bell pulse 4.',
-    bpm: 116,
-    bpmRange: [88, 144],
+    bpm: 112,
+    bpmRange: [88, 136],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1347,7 +1365,7 @@ function makeProg78Drive(): Groove {
   addKicks(grid, [0, 6, 8]);
   addBackbeats(grid, [4, 12]);
   addEighthHats(grid, 14, { strongCells: [0, 4, 8], openCells: [10] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'prog-78-drive',
@@ -1358,7 +1376,7 @@ function makeProg78Drive(): Groove {
       'A driving 2+2+3 prog groove. Group anchors are unmistakable: kick on pulse 1, snare on pulse 3, kick on pulse 5; an extra kick on pulse 4 pushes into the 3-group, and the open hat on pulse 6 lifts into pulse 7.',
     counting: 'Eighth pulses 1–7 grouped 2+2+3. Kick 1, 4, 5 · Snare 3, 7 · Hats on every eighth, open hat on 6 · Ghost 16th hats.',
     bpm: 108,
-    bpmRange: [92, 126],
+    bpmRange: [92, 124],
     density: 50,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1370,7 +1388,7 @@ function makeFusion78Linear(): Groove {
   addBackbeats(grid, [4, 12]);
   addGhostSnare(grid, [7, 13]);
   addEighthHats(grid, 14, { strongCells: [0, 4, 8] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'fusion-78-linear',
@@ -1380,8 +1398,8 @@ function makeFusion78Linear(): Groove {
     description:
       'A restless fusion 7/8 (2+2+3): kick leaps from pulse 1 to a 16th after it, then answers on pulses 5 and 6; snare holds pulses 3 and 7 while ghost snares fidget on 4a and 7a. Ghost hats fill every 16th at higher density.',
     counting: 'Eighth pulses 1–7 grouped 2+2+3. Kick 1, 1a, 5, 6 · Snare 3, 7 · Ghost snares 4a, 7a · Ride bell pulse 5 · Ghost 16th hats.',
-    bpm: 114,
-    bpmRange: [96, 134],
+    bpm: 112,
+    bpmRange: [96, 128],
     density: 55,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1393,7 +1411,7 @@ function makeProg78Limp322(): Groove {
   addBackbeats(grid, [4, 12]);
   addGhostSnare(grid, [3, 9, 13]);
   addEighthHats(grid, 14, { strongCells: [0, 6, 10], openCells: [12] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   return defineGroove(grid, {
     id: 'prog-78-limp-322',
     meterId: 'meter-78-322',
@@ -1403,7 +1421,7 @@ function makeProg78Limp322(): Groove {
       'A limping 3+2+2 take on 7/8: kick marks every group start (pulses 1, 4 and 6), snare answers on pulses 3 and 7, and ghost snares flicker on 2a, 5a and 7a. The open hat on pulse 7 throws the bar back to the top.',
     counting: 'Eighth pulses 1–7 grouped 3+2+2. Kick 1, 4, 6 · Snare 3, 7 · Ghost snares 2a, 5a, 7a · Open hat pulse 7 · Ghost 16th hats.',
     bpm: 108,
-    bpmRange: [92, 126],
+    bpmRange: [92, 124],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1415,7 +1433,7 @@ function makeFusion78Shift232(): Groove {
   addBackbeats(grid, [6, 12]);
   addGhostSnare(grid, [3, 13]);
   addEighthHats(grid, 14, { strongCells: [0, 4, 10], openCells: [12] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [10]);
   return defineGroove(grid, {
     id: 'fusion-78-shift-232',
@@ -1425,8 +1443,8 @@ function makeFusion78Shift232(): Groove {
     description:
       'A symmetric 2+3+2 fusion 7/8 that keeps shifting weight: kick lands on pulses 1, 3, 5 and 6, snare on pulses 4 and 7, and ghost snares on 2a and 7a. The ride bell on pulse 6 and open hat on pulse 7 set up the return to pulse 1.',
     counting: 'Eighth pulses 1–7 grouped 2+3+2. Kick 1, 3, 5, 6 · Snare 4, 7 · Ghost snares 2a, 7a · Open hat pulse 7 · Ride bell pulse 6.',
-    bpm: 110,
-    bpmRange: [94, 128],
+    bpm: 108,
+    bpmRange: [94, 126],
     density: 50,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1440,7 +1458,7 @@ function makeProg98Drive(): Groove {
   addBackbeats(grid, [4, 10, 16]);
   addGhostSnare(grid, [11, 17]);
   addEighthHats(grid, 18, { strongCells: [0, 6, 12], openCells: [16] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [6, 12]);
   return defineGroove(grid, {
     id: 'prog-98-drive',
@@ -1450,8 +1468,8 @@ function makeProg98Drive(): Groove {
     description:
       'A fast, purposeful 9/8 in three dotted-quarter beats (3+3+3). Every group starts with a kick and closes with a snare on pulses 3, 6 and 9; an extra kick on pulse 8 drives into the turn. Ride bells mark pulses 4 and 7, and the open hat on pulse 9 lifts into the next bar.',
     counting: 'Eighth pulses 1–9 grouped 3+3+3. Kick 1, 4, 7, 8 · Snare 3, 6, 9 · Ghost snares 6a, 9a · Open hat pulse 9 · Ride bells pulses 4 and 7.',
-    bpm: 120,
-    bpmRange: [96, 150],
+    bpm: 116,
+    bpmRange: [96, 140],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1463,7 +1481,7 @@ function makeFusion98_2223(): Groove {
   addBackbeats(grid, [2, 6, 10, 14]);
   addGhostSnare(grid, [17]);
   addEighthHats(grid, 18, { strongCells: [0, 4, 8, 12], openCells: [16] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'fusion-98-2223',
@@ -1473,8 +1491,8 @@ function makeFusion98_2223(): Groove {
     description:
       'A four-square 2+2+2+3 fusion 9/8: kick and snare trade pulses in a hammering call-and-response (kick on 1, 3, 5, 7 and 9; snare on 2, 4, 6 and 8), with a ghost-snare pickup on 9a. The open hat and ride bell mark the final landing.',
     counting: 'Eighth pulses 1–9 grouped 2+2+2+3. Kick 1, 3, 5, 7, 9 · Snare 2, 4, 6, 8 · Ghost snare 9a · Open hat pulse 9 · Ride bell pulse 5 · Ghost 16th hats.',
-    bpm: 126,
-    bpmRange: [104, 152],
+    bpm: 120,
+    bpmRange: [100, 140],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1487,7 +1505,7 @@ function makeProg118Drive(): Groove {
   addKicks(grid, [0, 6, 12, 18]);
   addBackbeats(grid, [4, 10, 16, 20]);
   addEighthHats(grid, 22, { strongCells: [0, 6, 12, 18], openCells: [20] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12]);
   return defineGroove(grid, {
     id: 'prog-118-drive',
@@ -1497,8 +1515,8 @@ function makeProg118Drive(): Groove {
     description:
       'The classic prog 11/8 (3+3+3+2): the three 3-pulse groups each run kick–snare, and the final 2-group lands kick–snare. 8th hats ride all eleven pulses, the open hat on pulse 11 spins into the next cycle, and a ride bell lifts pulse 7.',
     counting: 'Eighth pulses 1–11 grouped 3+3+3+2. Kick 1, 4, 7, 10 · Snare 3, 6, 9, 11 · Open hat pulse 11 · Ride bell pulse 7 · Ghost 16th hats.',
-    bpm: 124,
-    bpmRange: [96, 144],
+    bpm: 118,
+    bpmRange: [96, 138],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1510,7 +1528,7 @@ function makeFusion118Shift(): Groove {
   addBackbeats(grid, [4, 14, 20]);
   addGhostSnare(grid, [7, 13, 21]);
   addEighthHats(grid, 22, { strongCells: [0, 12, 18], openCells: [20] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12]);
   return defineGroove(grid, {
     id: 'fusion-118-shift',
@@ -1520,8 +1538,8 @@ function makeFusion118Shift(): Groove {
     description:
       'An 11/8 (3+3+3+2) fusion groove that floats across the bar line: kicks on pulses 1, 5, 7 and 10, backbeats on 3, 8 and 11, and ghost snares on 4a, 7a and 11a. The ride bell on pulse 7 and open hat on pulse 11 tie the long bar together.',
     counting: 'Eighth pulses 1–11 grouped 3+3+3+2. Kick 1, 5, 7, 10 · Snare 3, 8, 11 · Ghost snares 4a, 7a, 11a · Open hat pulse 11 · Ride bell pulse 7.',
-    bpm: 116,
-    bpmRange: [96, 138],
+    bpm: 112,
+    bpmRange: [96, 132],
     density: 50,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1535,7 +1553,7 @@ function makeProg128SlowBurn(): Groove {
   addBackbeats(grid, [6, 18]);
   addGhostSnare(grid, [7, 15, 23]);
   addEighthHats(grid, 24, { strongCells: [0, 6, 12, 18], openCells: [22] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12]);
   return defineGroove(grid, {
     id: 'prog-128-slow-burn',
@@ -1546,8 +1564,8 @@ function makeProg128SlowBurn(): Groove {
       'A slow-burn 12/8 in four dotted-quarter beats. Kick lands on beat 1, the last eighth of beat 2, beat 3 and the last eighth of beat 4; snare backbeats sit on beats 2 and 4. 8th hats with 16th ghost hats and an open hat on the final eighth keep the triplet roll alive.',
     counting:
       'Twelve eighth pulses in four groups of 3. Kick pulses 1, 6, 7, 12 · Snare pulses 4, 10 · Ghost snares 4a, 8a, 12a · Open hat pulse 12 · Ride bell pulse 7.',
-    bpm: 76,
-    bpmRange: [60, 100],
+    bpm: 84,
+    bpmRange: [68, 100],
     density: 50,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1561,7 +1579,7 @@ function makeProg138Drive(): Groove {
   addBackbeats(grid, [4, 10, 16, 22]);
   addGhostSnare(grid, [21, 25]);
   addEighthHats(grid, 26, { strongCells: [0, 6, 12, 18], openCells: [24] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12]);
   return defineGroove(grid, {
     id: 'prog-138-drive',
@@ -1571,8 +1589,8 @@ function makeProg138Drive(): Groove {
     description:
       'A driving 13/8 (3+3+3+4): the three 3-pulse groups each run kick–snare, and the 4-pulse group answers kick–snare–rest–kick. Ghost snares sit on 11a and 13a, and the open hat on pulse 13 rinses the cycle cleanly into pulse 1.',
     counting: 'Eighth pulses 1–13 grouped 3+3+3+4. Kick 1, 4, 7, 10, 13 · Snare 3, 6, 9, 12 · Ghost snares 11a, 13a · Open hat pulse 13 · Ride bell pulse 7.',
-    bpm: 128,
-    bpmRange: [100, 150],
+    bpm: 120,
+    bpmRange: [100, 140],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1584,7 +1602,7 @@ function makeFusion138Shift(): Groove {
   addBackbeats(grid, [4, 14, 24]);
   addGhostSnare(grid, [7, 17, 25]);
   addEighthHats(grid, 26, { strongCells: [0, 12, 18], openCells: [24] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12]);
   return defineGroove(grid, {
     id: 'fusion-138-shift',
@@ -1594,8 +1612,8 @@ function makeFusion138Shift(): Groove {
     description:
       'A floating 13/8 (3+3+3+4) fusion groove: kicks on pulses 1, 5, 7, 10 and 12, backbeats on 3, 8 and 13, and ghost snares on 4a, 9a and 13a. The open hat and ride bell mark the last two pulses before the turnaround.',
     counting: 'Eighth pulses 1–13 grouped 3+3+3+4. Kick 1, 5, 7, 10, 12 · Snare 3, 8, 13 · Ghost snares 4a, 9a, 13a · Open hat pulse 13 · Ride bell pulse 7.',
-    bpm: 120,
-    bpmRange: [98, 142],
+    bpm: 114,
+    bpmRange: [96, 134],
     density: 50,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1609,7 +1627,7 @@ function makeProg158Cascade(): Groove {
   addBackbeats(grid, [6, 24]);
   addGhostSnare(grid, [11, 17, 29]);
   addEighthHats(grid, 30, { strongCells: [0, 6, 12, 18, 24], openCells: [28] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [12]);
   return defineGroove(grid, {
     id: 'prog-158-cascade',
@@ -1619,8 +1637,8 @@ function makeProg158Cascade(): Groove {
     description:
       'Fifteen eight notes as five dotted-quarter beats (3+3+3+3+3), shaped like a 5-beat prog groove: kick lands on beats 1, 3, 4 and a push into beat 5, and snare answers on beats 2 and 5. Ghost snares on 6a, 9a and 15a and an open hat on the final eighth wind the cascade back to beat 1.',
     counting: 'Fifteen eighth pulses in five groups of 3. Kick pulses 1, 7, 10, 14 · Snare pulses 4, 13 · Ghost snares 6a, 9a, 15a · Open hat pulse 15 · Ride bell pulse 7.',
-    bpm: 126,
-    bpmRange: [100, 144],
+    bpm: 120,
+    bpmRange: [100, 138],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1634,7 +1652,7 @@ function makeProg516Burst(): Groove {
   addBackbeats(grid, [3]);
   addGhostSnare(grid, [1]);
   addGridHats(grid, [0, 2, 4], { strongCells: [0, 2], ghostCells: [1, 3] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   return defineGroove(grid, {
     id: 'prog-516-burst',
     meterId: 'meter-516',
@@ -1643,8 +1661,8 @@ function makeProg516Burst(): Groove {
     description:
       'A five-16th burst grouped 2+3: kick on 16ths 1, 3 and 5, snare on 4, and a ghost-snare grace note on 2. Closed hats outline the 8th-note pulse with ghost 16ths between.',
     counting: 'Five 16ths grouped 2+3. Kick 1, 3, 5 · Snare 4 · Ghost snare 2 · Hats on 1, 3, 5 with ghost 16ths on 2 and 4.',
-    bpm: 140,
-    bpmRange: [110, 180],
+    bpm: 120,
+    bpmRange: [104, 140],
     density: 35,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1656,7 +1674,7 @@ function makeProg716Riff(): Groove {
   addBackbeats(grid, [6]);
   addGhostSnare(grid, [3]);
   addGridHats(grid, [0, 2, 4, 6], { strongCells: [0, 2, 4], ghostCells: [1, 3, 5] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   return defineGroove(grid, {
     id: 'prog-716-riff',
     meterId: 'meter-716',
@@ -1665,8 +1683,8 @@ function makeProg716Riff(): Groove {
     description:
       'A compact seven-16th riff cell grouped 2+2+3: kick on 16ths 1, 3 and 5, snare on 7, and a ghost-snare bump on 4. Closed hats mark the 8th pulse with ghost 16ths in the gaps.',
     counting: 'Seven 16ths grouped 2+2+3. Kick 1, 3, 5 · Snare 7 · Ghost snare 4 · Hats on 1, 3, 5, 7 with ghost 16ths on 2, 4, 6.',
-    bpm: 132,
-    bpmRange: [104, 168],
+    bpm: 120,
+    bpmRange: [104, 140],
     density: 35,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1678,7 +1696,7 @@ function makeProg916Odd(): Groove {
   addBackbeats(grid, [2, 5, 8]);
   addGhostSnare(grid, [4, 7]);
   addGridHats(grid, [0, 3, 6], { ghostCells: [1, 2, 4, 5, 7, 8] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   return defineGroove(grid, {
     id: 'prog-916-odd',
     meterId: 'meter-916',
@@ -1687,8 +1705,8 @@ function makeProg916Odd(): Groove {
     description:
       'Three dotted-eighth beats of 16ths (3+3+3). Each group runs kick–snare, so the groove churns forward in three-cell waves: kick on 1, 4 and 7, snare on 3, 6 and 9, with ghost snares on 5 and 8.',
     counting: 'Nine 16ths grouped 3+3+3. Kick 1, 4, 7 · Snare 3, 6, 9 · Ghost snares 5, 8 · Hats on 1, 4, 7 with ghost 16ths between.',
-    bpm: 138,
-    bpmRange: [110, 170],
+    bpm: 124,
+    bpmRange: [106, 142],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1700,7 +1718,7 @@ function makeProg1116Riff(): Groove {
   addBackbeats(grid, [2, 5, 10]);
   addGhostSnare(grid, [4, 7]);
   addGridHats(grid, [0, 3, 6, 9], { ghostCells: [1, 2, 4, 5, 7, 8, 10] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   return defineGroove(grid, {
     id: 'prog-1116-riff',
     meterId: 'meter-1116',
@@ -1709,8 +1727,8 @@ function makeProg1116Riff(): Groove {
     description:
       'An eleven-16th riff grouped 3+3+3+2. Kick follows the 3+3+3 spine (16ths 1, 4, 7), adds a 16th push on 9, and lands on 10; snare cracks on 3, 6 and 11, with ghost snares on 5 and 8.',
     counting: 'Eleven 16ths grouped 3+3+3+2. Kick 1, 4, 7, 9, 10 · Snare 3, 6, 11 · Ghost snares 5, 8 · Hats on 1, 4, 7, 10 with ghost 16ths between.',
-    bpm: 136,
-    bpmRange: [108, 168],
+    bpm: 122,
+    bpmRange: [104, 140],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1722,7 +1740,7 @@ function makeProg1316Riff(): Groove {
   addBackbeats(grid, [2, 5, 8, 11]);
   addGhostSnare(grid, [10]);
   addGridHats(grid, [0, 3, 6, 9, 12], { ghostCells: [1, 2, 4, 5, 7, 8, 10, 11] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   return defineGroove(grid, {
     id: 'prog-1316-riff',
     meterId: 'meter-1316',
@@ -1731,8 +1749,8 @@ function makeProg1316Riff(): Groove {
     description:
       'A thirteen-16th riff grouped 3+3+3+4: three quick kick–snare waves (kick on 1, 4, 7; snare on 3, 6, 9) lead into a four-16th group that lands snare–kick on 12–13 with a ghost note on 11.',
     counting: 'Thirteen 16ths grouped 3+3+3+4. Kick 1, 4, 7, 10, 13 · Snare 3, 6, 9, 12 · Ghost snare 11 · Hats on 1, 4, 7, 10, 13 with ghost 16ths between.',
-    bpm: 134,
-    bpmRange: [106, 164],
+    bpm: 122,
+    bpmRange: [104, 140],
     density: 45,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1744,7 +1762,7 @@ function makeProg1516Drive(): Groove {
   addBackbeats(grid, [2, 10, 14]);
   addGhostSnare(grid, [6]);
   addGridHats(grid, [0, 2, 4, 6, 8, 10, 12, 14], { strongCells: [0, 4, 8, 12], ghostCells: [1, 3, 5, 7, 9, 11, 13] });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'prog-1516-drive',
@@ -1754,8 +1772,8 @@ function makeProg1516Drive(): Groove {
     description:
       'Three straight groups of four 16ths clipped by a final group of three (4+4+4+3). Kick marks every group start and pushes on the penultimate 16th, snare lands on 3, 11 and 15, and 8th hats with ghost 16ths keep the surface busy.',
     counting: 'Fifteen 16ths grouped 4+4+4+3. Kick 1, 5, 9, 13, 15 · Snare 3, 11, 15 · Ghost snare 7 · 8th hats with ghost 16ths · Ride bell on 9.',
-    bpm: 132,
-    bpmRange: [104, 160],
+    bpm: 120,
+    bpmRange: [102, 140],
     density: 50,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1770,7 +1788,7 @@ function makeProg1716Riff(): Groove {
     strongCells: [0, 4, 8, 12],
     ghostCells: [1, 3, 5, 7, 9, 11, 13, 15],
   });
-  addCrash(grid);
+  addOpeningAccent(grid);
   addRideBell(grid, [8]);
   return defineGroove(grid, {
     id: 'prog-1716-riff',
@@ -1780,8 +1798,8 @@ function makeProg1716Riff(): Groove {
     description:
       'A seventeen-16th showpiece grouped 4+4+4+5: kick land on every group start plus the final 16th, while snare answers on 3, 7, 11 and 15. A ghost snare on 16 bridges into the last kick, and ride bell marks the third group.',
     counting: 'Seventeen 16ths grouped 4+4+4+5. Kick 1, 5, 9, 13, 17 · Snare 3, 7, 11, 15 · Ghost snare 16 · 8th hats with ghost 16ths · Ride bell on 9.',
-    bpm: 128,
-    bpmRange: [100, 156],
+    bpm: 116,
+    bpmRange: [98, 136],
     density: 50,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });
@@ -1795,7 +1813,7 @@ function makePoly34Pocket(): Groove {
   // snare carries the 4-pulse layer (steps 1, 4, 7, 10), minus the coincidence at step 1.
   addKicks(grid, [0, 4, 8], 'apex');
   addBackbeats(grid, [3, 6, 9]);
-  addRideBell(grid, [0]);
+  addOpeningAccent(grid);
   addEighthHats(grid, 12, { strongCells: [0, 4, 8] });
   return defineGroove(grid, {
     id: 'poly-34-pocket',
@@ -1806,7 +1824,7 @@ function makePoly34Pocket(): Groove {
       'Kick plays the 3-pulse layer (quarter notes on steps 1, 5 and 9), snare answers with the 4-pulse layer (steps 1, 4, 7 and 10), and a ride bell marks the apex at step 1. 16th hats keep time while ghost 16ths thicken the cross-rhythm.',
     counting: 'Count 3 beats of 16ths (12 cells). 3-layer kick: 1, 5, 9 · 4-layer snare: 1, 4, 7, 10 · Apex: step 1 · Hats on 8ths; density adds 16th ghost hats.',
     bpm: 96,
-    bpmRange: [72, 116],
+    bpmRange: [80, 112],
     density: 55,
     lanes: ['kick', 'snare', 'hat', 'cymbal'],
   });

@@ -1,9 +1,9 @@
 {
   "name": "polyrhythm-drum-studio",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
-  "description": "Offline fusion and prog rock drum studio with 34 sampled-kit grooves across odd and compound meters, a polyrhythm generator, optional root-fifth drone, and JSON/MIDI export.",
+  "description": "Offline fusion and prog rock drum studio with 34 grooves, five selectable multi-mic drum kits, regulated tempo, an optional polyrhythm generator, root-fifth drone, and JSON/MIDI export.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

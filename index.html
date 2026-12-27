@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#ece8df" />
     <meta
       name="description"
-      content="Offline fusion and prog rock drum studio: 34 sampled-kit grooves across 4/4, 5/4, 7/8, 9/8, 11/8, 13/8, 15/8, 15/16, 17/16 and more, a polyrhythm generator, optional root-fifth drone, JSON and MIDI export."
+      content="Offline fusion and prog rock drum studio: 34 sampled grooves across 4/4, 5/4, 7/8, 9/8, 11/8, 13/8, 15/8, 15/16, 17/16 and more, five selectable drum kits, regulated tempo, an optional polyrhythm generator, root-fifth practice drone, JSON and MIDI export."
     />
     <title>Polyrhythm — Prog &amp; Fusion Drum Studio</title>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -60,7 +60,8 @@
               <button id="bpm-up" class="btn btn-mini" type="button" aria-label="Increase tempo by one BPM">+</button>
               <button id="bpm-tap" class="btn btn-mini btn-tap" type="button" title="Tap four times at the tempo you want">Tap</button>
             </div>
-            <span id="bpm-hint" class="field-hint">Groove range 84–126 BPM</span>
+            <input id="bpm-slider" class="tempo-slider" type="range" min="92" max="124" step="1" value="104" aria-label="Tempo in quarter-note BPM, regulated to this groove's range" />
+            <span id="bpm-hint" class="field-hint">Regulated to 92–124 BPM for this groove · quarter-note BPM</span>
           </div>
 
           <label class="master-block field slider-field">
@@ -82,7 +83,7 @@
           <header class="panel-head">
             <div>
               <h2 id="pattern-title">Drum pattern</h2>
-              <p class="panel-sub">Fusion &amp; prog rock grooves in 28 meters. Click a cell to cycle accents; Shift-click clears. Every groove runs on a 24-PPQN 16th-note grid.</p>
+              <p class="panel-sub">Fusion &amp; prog rock grooves in 27 meters with 5 selectable drum kits. Click a cell to cycle accents; Shift-click clears. Every groove runs on a 24-PPQN 16th-note grid.</p>
             </div>
           </header>
 
@@ -95,18 +96,24 @@
               <span class="field-label">Groove</span>
               <select id="groove-select"></select>
             </label>
+            <label class="field">
+              <span class="field-label">Drum kit</span>
+              <select id="kit-select"></select>
+              <span id="kit-hint" class="field-hint">Balanced mid-field kit.</span>
+            </label>
             <div class="field ratio-field">
               <span class="field-label">Polyrhythm</span>
               <div class="ratio-row">
-                <select id="ratio-select" aria-label="Curated polyrhythm ratio"></select>
+                <select id="ratio-select" aria-label="Polyrhythm setting"></select>
                 <button id="ratio-build" class="btn btn-small" type="button">Build</button>
+                <div id="custom-ratio" class="custom-ratio">
+                  <label for="ratio-a">A <input id="ratio-a" type="number" min="2" max="8" step="1" value="3" /></label>
+                  <span class="ratio-colon">:</span>
+                  <label for="ratio-b">B <input id="ratio-b" type="number" min="2" max="8" step="1" value="4" /></label>
+                  <button id="ratio-custom-build" class="btn btn-small" type="button">Build A:B</button>
+                </div>
               </div>
-              <div class="custom-ratio">
-                <label for="ratio-a">A <input id="ratio-a" type="number" min="2" max="8" step="1" value="3" /></label>
-                <span class="ratio-colon">:</span>
-                <label for="ratio-b">B <input id="ratio-b" type="number" min="2" max="8" step="1" value="4" /></label>
-                <button id="ratio-custom-build" class="btn btn-small" type="button">Build A:B</button>
-              </div>
+              <span id="ratio-hint" class="field-hint">No polyrhythm — straight meter and groove. Pick a ratio and press Build to switch.</span>
             </div>
           </div>
 
@@ -247,7 +254,7 @@
               JSON stores the whole studio state (schema v3). MIDI is one cycle, format 0 at 24 PPQN, with tempo, cycle time signature,
               swing ticks, density gating and accent velocities applied, ready to drop into a DAW.
             </p>
-            <p class="credit">Acoustic kit samples: Virtuosity Drums (CC0)</p>
+            <p class="credit">Acoustic kit samples: Virtuosity Drums, five mic perspectives (CC0)</p>
           </section>
         </aside>
       </main>

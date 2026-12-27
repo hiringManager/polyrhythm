@@ -36,7 +36,12 @@ import {
   validateGroove,
   validateMeter,
 } from './audio/presets';
-import { SAMPLE_KIT_VERSION, SAMPLE_VARIANTS } from './audio/sampleManifest';
+import {
+  DEFAULT_KIT_ID,
+  SAMPLE_KITS,
+  SAMPLE_KIT_VERSION,
+  isDrumVoice,
+} from './audio/sampleManifest';
 
 /* ------------------------------------------------------------------ */
 /* Shared guards                                                      */
@@ -153,7 +158,7 @@ export function parseGrooveObject(raw: unknown, meter: Meter): Groove {
       if (!isRecord(hit)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} must be an object.`);
       if (!isLaneId(hit.lane)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} has an invalid lane.`);
       if (!isAccent(hit.accent)) throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} has an invalid accent.`);
-      if (typeof hit.variant !== 'string' || !SAMPLE_VARIANTS[hit.variant]) {
+      if (typeof hit.variant !== 'string' || !isDrumVoice(hit.variant)) {
         throw new Error(`Hit ${hitIndex + 1} at step ${stepIndex + 1} uses an unknown sample variant.`);
       }
       const parsed: GrooveHit = { lane: hit.lane, accent: hit.accent, variant: hit.variant };
@@ -251,6 +256,9 @@ export function parseStudioObject(raw: unknown): PersistedStudioState {
   if (density < 0 || density > 100) throw new Error('density must be between 0 and 100.');
   const masterVolume = asFinite(raw.masterVolume, 'masterVolume');
   if (masterVolume < 0 || masterVolume > 1) throw new Error('masterVolume must be between 0 and 1.');
+  // kitId was added after the first v3 exports; states without it fall back to the default kit.
+  const kitId = raw.kitId === undefined ? DEFAULT_KIT_ID : asString(raw.kitId, 'kitId');
+  if (!SAMPLE_KITS[kitId]) throw new Error('kitId must name a bundled drum kit.');
   return {
     version: 1,
     meter,
@@ -260,6 +268,7 @@ export function parseStudioObject(raw: unknown): PersistedStudioState {
     density,
     masterVolume,
     drone: parseDroneSettings(raw.drone),
+    kitId,
   };
 }
 
@@ -323,6 +332,7 @@ export const GM_DRUM_NOTES: Record<string, number> = {
   hatOpen: 46,
   hatPedal: 44,
   crash: 49,
+  crashChoke: 55,
   rideBell: 53,
   highTom: 50,
   lowTom: 45,
@@ -379,6 +389,8 @@ function buildTrackChunk(events: MidiEvent[], endTick: number): number[] {
 function midiNoteDurationTicks(variant: string, articulation: string, ticksPerStep: number): number {
   if (articulation === 'ghost') return Math.max(1, Math.round(ticksPerStep * 0.5));
   if (articulation === 'offbeat') return Math.max(1, Math.round(ticksPerStep * 0.65));
+  // The choked crash accent is a short stab, not a ringing cymbal.
+  if (variant === 'crashChoke') return Math.max(1, Math.round(ticksPerStep * 0.5));
   if (variant === 'crash' || variant === 'rideBell' || variant === 'hatOpen') {
     return Math.max(1, Math.round(ticksPerStep * 2));
   }
@@ -487,6 +499,7 @@ export function createDefaultStudioState(): PersistedStudioState {
       lfoDepth: 0.4,
       duckDepth: 0.22,
     },
+    kitId: DEFAULT_KIT_ID,
   };
 }
 

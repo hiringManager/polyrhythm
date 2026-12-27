@@ -5,12 +5,12 @@ import { JamEngine } from './audio/engine';
 import {
   ACCENT_LABELS,
   ARTICULATIONS,
+  BUILTIN_GROOVES,
   BUILTIN_METERS,
   LANE_INFO,
-  MAX_BPM,
-  MIN_BPM,
   PPQN,
   RATIO_OPTIONS,
+  clampBpmToGroove,
   cloneGroove,
   cloneMeter,
   createBasicGroove,
@@ -40,6 +40,7 @@ import {
   parseStoredStudio,
   serializeProject,
 } from './io';
+import { DEFAULT_KIT_ID, SAMPLE_KITS } from './audio/sampleManifest';
 import {
   ACCENTS,
   type AccentMode,
@@ -58,9 +59,9 @@ import {
 /* Constants and DOM references                                       */
 /* ------------------------------------------------------------------ */
 
-const STUDIO_KEY = 'polyrhythm.studio.v2';
+const STUDIO_KEY = 'polyrhythm.studio.v3';
 /** Retired storage keys from older builds are removed on boot. */
-const LEGACY_STORAGE_KEYS = ['polyrhythm.studio.v1', 'polyrhythm.practice.v1'];
+const LEGACY_STORAGE_KEYS = ['polyrhythm.studio.v1', 'polyrhythm.studio.v2', 'polyrhythm.practice.v1'];
 
 const MODE_LABELS: Record<AccentMode, string> = { authentic: 'Full', flat: 'Flat', apex: 'Apex only' };
 const MODE_HINTS: Record<AccentMode, string> = {
@@ -74,7 +75,7 @@ const LANE_SUBTITLES: Record<LaneId, string> = {
   hat: 'closed · open · pedal',
   toms: 'high · low',
   perc: 'shaker · cowbell · claves',
-  cymbal: 'crash · ride bell',
+  cymbal: 'choke · crash · ride bell',
 };
 const LANE_ORDER: readonly LaneId[] = ['kick', 'snare', 'hat', 'toms', 'perc', 'cymbal'];
 const SUBDIVISION_OPTIONS: Record<BeatUnit, number[]> = {
@@ -105,6 +106,7 @@ const bpmNumber = byId<HTMLInputElement>('bpm-number');
 const bpmDown = byId<HTMLButtonElement>('bpm-down');
 const bpmUp = byId<HTMLButtonElement>('bpm-up');
 const bpmTap = byId<HTMLButtonElement>('bpm-tap');
+const bpmSlider = byId<HTMLInputElement>('bpm-slider');
 const bpmHint = byId<HTMLSpanElement>('bpm-hint');
 const masterVolume = byId<HTMLInputElement>('master-volume');
 const masterOutput = byId<HTMLOutputElement>('master-output');
@@ -114,8 +116,12 @@ const cycleProgressFill = byId<HTMLDivElement>('cycle-progress-fill');
 
 const presetSelect = byId<HTMLSelectElement>('preset-select');
 const grooveSelect = byId<HTMLSelectElement>('groove-select');
+const kitSelect = byId<HTMLSelectElement>('kit-select');
+const kitHint = byId<HTMLSpanElement>('kit-hint');
 const ratioSelect = byId<HTMLSelectElement>('ratio-select');
 const ratioBuild = byId<HTMLButtonElement>('ratio-build');
+const ratioHint = byId<HTMLSpanElement>('ratio-hint');
+const customRatio = byId<HTMLDivElement>('custom-ratio');
 const ratioA = byId<HTMLInputElement>('ratio-a');
 const ratioB = byId<HTMLInputElement>('ratio-b');
 const ratioCustomBuild = byId<HTMLButtonElement>('ratio-custom-build');
@@ -371,6 +377,7 @@ function enginePattern(): EnginePattern {
     accentMode: studio.accentMode,
     density: studio.density,
     masterVolume: studio.masterVolume,
+    kitId: studio.kitId,
   };
 }
 
@@ -401,17 +408,30 @@ function requestUnlock(): Promise<void> {
 /* Selectors, groove info, and shape controls                         */
 /* ------------------------------------------------------------------ */
 
+/** Last non-polyrhythm meter + groove, restored when "No polyrhythm" is chosen. */
+let lastStraightSelection: { meter: Meter; groove: Groove } | null = null;
+
+function rememberStraightSelection(): void {
+  if (!studio.meter.polyrhythm) {
+    lastStraightSelection = { meter: cloneMeter(studio.meter), groove: cloneGroove(studio.groove) };
+  }
+}
+
+/** Built-in meters offered in the meter picker (polyrhythm meters are handled by the Polyrhythm control). */
+function selectableBuiltinMeters(): Meter[] {
+  return BUILTIN_METERS.filter((item) => !item.polyrhythm);
+}
+
 function builtinMeterForCurrent(): Meter | null {
   const candidate = getBuiltinMeter(studio.meter.id);
-  if (!candidate) return null;
+  if (!candidate || candidate.polyrhythm) return null;
   return !wasMeterCustomised(studio.meter) ? candidate : null;
 }
 
-const METER_FAMILIES = ['Common time', 'Odd & compound', '16th-note riffs', 'Polyrhythm'] as const;
+const METER_FAMILIES = ['Common time', 'Odd & compound', '16th-note riffs'] as const;
 type MeterFamily = (typeof METER_FAMILIES)[number];
 
 function meterFamily(meter: Meter): MeterFamily {
-  if (meter.polyrhythm) return 'Polyrhythm';
   if (meter.beatUnit === 16) return '16th-note riffs';
   const signature = `${meter.stepsPerCycle / meter.subdivision}/${meter.beatUnit}`;
   if (signature === '4/4' || signature === '3/4' || signature === '2/4') return 'Common time';
@@ -439,14 +459,38 @@ function populateGroupedSelect(
   select.replaceChildren(fragment);
 }
 
+/** Enable/disable the ratio builder and explain the current Polyrhythm setting. */
+function syncRatioControls(): void {
+  const value = ratioSelect.value;
+  const isNone = value === 'none';
+  ratioBuild.disabled = isNone;
+  ratioBuild.setAttribute('aria-disabled', isNone ? 'true' : 'false');
+  customRatio.classList.toggle('is-muted', isNone);
+  if (isNone) {
+    ratioHint.textContent = 'No polyrhythm — straight meter and groove. Pick a ratio and press Build to switch.';
+    return;
+  }
+  const [a, b] = value.split(':').map(Number);
+  if (Number.isFinite(a) && Number.isFinite(b)) {
+    ratioA.value = String(a);
+    ratioB.value = String(b);
+  }
+  const active = studio.meter.polyrhythm;
+  const isActive = Boolean(active && `${active.a}:${active.b}` === value);
+  ratioHint.textContent = isActive
+    ? `${value} polyrhythm active — ${lcm(a, b)} pulses per cycle. Choose “No polyrhythm” to turn it off.`
+    : `${value} selected — press Build to load this cross-rhythm etude.`;
+}
+
 function syncPatternSelectors(): void {
   const meter = studio.meter;
   const builtinMeter = builtinMeterForCurrent();
   const workingId = builtinMeter && BUILTIN_METERS.some((item) => item.id === builtinMeter.id) ? builtinMeter.id : '__working__';
 
+  const selectable = selectableBuiltinMeters();
   const presetGroups: Array<{ label: string; options: Array<{ value: string; label: string }> }> = METER_FAMILIES.map((family) => ({
     label: family,
-    options: BUILTIN_METERS.filter((item) => meterFamily(item) === family).map((item) => ({
+    options: selectable.filter((item) => meterFamily(item) === family).map((item) => ({
       value: item.id,
       label: item.name,
     })),
@@ -478,19 +522,37 @@ function syncPatternSelectors(): void {
   populateSelect(grooveSelect, grooveOptions);
   grooveSelect.value = grooveIsBuiltinId ? currentGroove.id : '__working__';
 
-  const ratioOptions: Array<{ value: string; label: string; disabled?: boolean }> = [
-    { value: '', label: 'Choose a ratio…', disabled: true },
+  // Drum kit (sample set) selector.
+  const activeKit = SAMPLE_KITS[studio.kitId] ?? SAMPLE_KITS[DEFAULT_KIT_ID];
+  populateSelect(
+    kitSelect,
+    Object.values(SAMPLE_KITS).map((kit) => ({ value: kit.id, label: kit.name })),
+  );
+  kitSelect.value = activeKit.id;
+  kitHint.textContent = activeKit.description;
+
+  // Polyrhythm: explicit "No polyrhythm" setting (default) plus curated ratios + any custom ratio.
+  const ratioOptions: Array<{ value: string; label: string }> = [
+    { value: 'none', label: 'No polyrhythm' },
     ...RATIO_OPTIONS.map((option) => ({ value: `${option.a}:${option.b}`, label: option.label })),
   ];
-  populateSelect(ratioSelect, ratioOptions);
   if (meter.polyrhythm) {
     const key = `${meter.polyrhythm.a}:${meter.polyrhythm.b}`;
-    ratioSelect.value = RATIO_OPTIONS.some((option) => `${option.a}:${option.b}` === key) ? key : '';
+    if (!RATIO_OPTIONS.some((option) => `${option.a}:${option.b}` === key)) {
+      ratioOptions.push({
+        value: key,
+        label: `${key} · custom · ${lcm(meter.polyrhythm.a, meter.polyrhythm.b)} pulses`,
+      });
+    }
+    populateSelect(ratioSelect, ratioOptions);
+    ratioSelect.value = key;
     ratioA.value = String(meter.polyrhythm.a);
     ratioB.value = String(meter.polyrhythm.b);
   } else {
-    ratioSelect.value = '';
+    populateSelect(ratioSelect, ratioOptions);
+    ratioSelect.value = 'none';
   }
+  syncRatioControls();
 }
 
 function pulseNoteName(beatUnit: BeatUnit): string {
@@ -801,7 +863,8 @@ function renderGrid(): void {
           `Sounds as: ${resolved.articulation === 'neutral' ? 'neutral (flat)' : ACCENT_LABELS[resolved.articulation]} in ${MODE_LABELS[studio.accentMode]} mode`,
         ];
         if (hit.label) detail.push(`Label: ${hit.label}`);
-        detail.push(`Sample: ${SAMPLE_LABEL(hit.variant)}`);
+        const kitName = SAMPLE_KITS[studio.kitId]?.name ?? SAMPLE_KITS[DEFAULT_KIT_ID].name;
+        detail.push(`Voice: ${SAMPLE_LABEL(hit.variant)} · ${kitName} kit`);
         if (gated) detail.push(`Gated by density until ${resolved.fillRank}%`);
         detail.push('Click: next accent · Shift-click: clear');
         button.title = detail.join('\n');
@@ -939,14 +1002,30 @@ function applyStructuralStudioChange(options: { syncEditor: boolean }): void {
 /* Presets, grooves, ratios                                           */
 /* ------------------------------------------------------------------ */
 
-function loadMeterAndGroove(meter: Meter, groove: Groove, resetTempoAndDensity: boolean): void {
+/**
+ * Load a meter + groove pair. `nominal` uses the groove's authored tempo (meter
+ * changes and polyrhythm builds); `preserve` keeps the current tempo when it
+ * fits the new groove's regulated range, otherwise clamps it into range.
+ */
+function loadMeterAndGroove(meter: Meter, groove: Groove, tempoMode: 'nominal' | 'preserve'): void {
   studio.meter = meter;
   studio.groove = groove;
-  if (resetTempoAndDensity) {
-    studio.bpm = groove.bpm;
-    studio.density = groove.density;
-  }
+  studio.bpm = clampBpmToGroove(tempoMode === 'nominal' ? groove.bpm : studio.bpm, groove);
+  studio.density = groove.density;
   applyStructuralStudioChange({ syncEditor: true });
+  rememberStraightSelection();
+}
+
+/** The "No polyrhythm" setting: leave a polyrhythm etude and restore the last straight groove. */
+function turnOffPolyrhythm(): void {
+  if (!studio.meter.polyrhythm) {
+    syncRatioControls();
+    return;
+  }
+  const meter = cloneMeter(lastStraightSelection?.meter ?? getBuiltinMeter('meter-44') ?? BUILTIN_METERS[0]);
+  const groove = cloneGroove(lastStraightSelection?.groove ?? getBuiltinGroove('fusion-44-pocket') ?? BUILTIN_GROOVES[0]);
+  loadMeterAndGroove(meter, groove, 'preserve');
+  showToast(`No polyrhythm — back to ${meter.name} · ${groove.name}.`, 'success');
 }
 
 function buildRatio(a: number, b: number): void {
@@ -958,7 +1037,7 @@ function buildRatio(a: number, b: number): void {
     const meter = getBuiltinMeter('meter-poly-34');
     const groove = getBuiltinGroove('poly-34-pocket');
     if (meter && groove) {
-      loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove), true);
+      loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove), 'nominal');
       showToast('Built 3:4 polyrhythm — 12 pulses per cycle, apex at step 1.', 'success');
       return;
     }
@@ -966,7 +1045,7 @@ function buildRatio(a: number, b: number): void {
   try {
     const meter = makePolyrhythmMeter(a, b);
     const groove = makePolyrhythmGroove(meter);
-    loadMeterAndGroove(meter, groove, true);
+    loadMeterAndGroove(meter, groove, 'nominal');
     showToast(`Built ${a}:${b} polyrhythm — ${lcm(a, b)} pulses per cycle, ${meter.polyrhythm?.apexSteps.length ?? 1} apex point${(meter.polyrhythm?.apexSteps.length ?? 1) === 1 ? '' : 's'}.`, 'success');
   } catch (error) {
     showToast(error instanceof Error ? error.message : 'Could not build that ratio.', 'error');
@@ -989,10 +1068,13 @@ function resetCurrentGroove(): void {
   }
   if (!fresh) return;
   studio.groove = cloneGroove(fresh);
+  studio.bpm = clampBpmToGroove(studio.bpm, studio.groove);
   studio.density = studio.groove.density;
   syncEnginePattern();
   refreshPatternVisuals({ selects: true, syncEditor: false });
+  syncTransportControls();
   renderShapeControls();
+  rememberStraightSelection();
   scheduleSave();
   showToast('Groove reset to its authored pattern.', 'success');
 }
@@ -1085,11 +1167,18 @@ function renderDroneLabels(): void {
 }
 
 function updateBpmHint(): void {
-  bpmHint.textContent = `Groove range ${studio.groove.bpmRange[0]}–${studio.groove.bpmRange[1]} BPM`;
+  const [min, max] = studio.groove.bpmRange;
+  bpmHint.textContent = `Regulated to ${min}–${max} BPM for this groove · quarter-note BPM`;
 }
 
 function syncTransportControls(): void {
+  const [min, max] = studio.groove.bpmRange;
+  bpmNumber.min = String(min);
+  bpmNumber.max = String(max);
+  bpmSlider.min = String(min);
+  bpmSlider.max = String(max);
   bpmNumber.value = String(studio.bpm);
+  bpmSlider.value = String(studio.bpm);
   masterVolume.value = String(studio.masterVolume);
   masterOutput.textContent = `${Math.round(studio.masterVolume * 100)}%`;
   updateBpmHint();
@@ -1189,7 +1278,9 @@ function exportMidi(): void {
 
 function applyImportedProject(imported: ImportedProject): void {
   studio = imported.studio;
+  studio.bpm = clampBpmToGroove(studio.bpm, studio.groove);
   saveStateNow();
+  rememberStraightSelection();
   syncEngineDrone();
   syncEnginePattern();
   resetPlayheadTracking();
@@ -1274,13 +1365,16 @@ function handleStop(): void {
 
 function setBpm(next: number): void {
   if (!Number.isFinite(next)) return;
-  const bpm = clamp(Math.round(next), MIN_BPM, MAX_BPM);
+  // Tempo is regulated to the current groove's authored window and whole BPM.
+  const bpm = clampBpmToGroove(next, studio.groove);
   if (bpm === studio.bpm) {
     bpmNumber.value = String(studio.bpm);
+    bpmSlider.value = String(studio.bpm);
     return;
   }
   studio.bpm = bpm;
   bpmNumber.value = String(bpm);
+  bpmSlider.value = String(bpm);
   syncEnginePattern();
   renderGrooveInfo();
   renderShapeControls();
@@ -1357,6 +1451,7 @@ function wireEvents(): void {
   });
   bpmDown.addEventListener('click', () => setBpm(studio.bpm - 1));
   bpmUp.addEventListener('click', () => setBpm(studio.bpm + 1));
+  bpmSlider.addEventListener('input', () => setBpm(Number(bpmSlider.value)));
   bpmTap.addEventListener('click', () => {
     const now = performance.now();
     tapTimes = tapTimes.filter((time) => now - time < 2500);
@@ -1392,7 +1487,7 @@ function wireEvents(): void {
       meterId: id,
       name: 'Basic editable groove',
     };
-    loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove), true);
+    loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove), 'nominal');
     resetPlayheadTracking();
     if (engine.transportState !== 'playing') renderIdleTransportReadout();
   });
@@ -1406,29 +1501,39 @@ function wireEvents(): void {
     if (!original) return;
     const fresh = cloneGroove(original);
     studio.groove = fresh;
-    studio.bpm = fresh.bpm;
+    // Regulated tempo: keep the current BPM when it fits the new groove, otherwise clamp into its range.
+    studio.bpm = clampBpmToGroove(studio.bpm, fresh);
     studio.density = fresh.density;
     syncEnginePattern();
     refreshPatternVisuals({ selects: true, syncEditor: false });
     syncTransportControls();
+    rememberStraightSelection();
     scheduleSave();
     if (engine.transportState !== 'playing') renderIdleTransportReadout();
   });
 
+  kitSelect.addEventListener('change', () => {
+    const kit = SAMPLE_KITS[kitSelect.value];
+    if (!kit) return;
+    studio.kitId = kit.id;
+    kitHint.textContent = kit.description;
+    syncEnginePattern();
+    scheduleSave();
+    showToast(`Drum kit: ${kit.name}.`, 'success');
+  });
+
   ratioSelect.addEventListener('change', () => {
-    const value = ratioSelect.value;
-    if (!value) return;
-    const [a, b] = value.split(':').map(Number);
-    if (Number.isFinite(a) && Number.isFinite(b)) {
-      ratioA.value = String(a);
-      ratioB.value = String(b);
+    if (ratioSelect.value === 'none') {
+      turnOffPolyrhythm();
+      return;
     }
+    syncRatioControls();
   });
 
   ratioBuild.addEventListener('click', () => {
     const value = ratioSelect.value;
-    if (!value) {
-      showToast('Pick a ratio from the list, or enter A and B and use “Build A:B”.', 'info');
+    if (!value || value === 'none') {
+      showToast('No polyrhythm selected. Pick a ratio from the list (or use “Build A:B”) to add one.', 'info');
       return;
     }
     const [a, b] = value.split(':').map(Number);
@@ -1533,9 +1638,11 @@ function wireEvents(): void {
     const newGroove = createBasicGroove(newMeter);
     studio.meter = newMeter;
     studio.groove = newGroove;
+    studio.bpm = clampBpmToGroove(studio.bpm, newGroove);
     studio.density = newGroove.density;
     applyStructuralStudioChange({ syncEditor: true });
     syncTransportControls();
+    rememberStraightSelection();
     if (engine.transportState !== 'playing') renderIdleTransportReadout();
     showToast('Meter applied — starter groove generated. Click cells to make it yours.', 'success');
   });
