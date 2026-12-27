@@ -2,9 +2,9 @@
 
 This project bundles recorded audio and a few generated local assets. There are no runtime dependencies on third-party servers.
 
-## Bundled audio — all CC0 1.0 Universal (public domain)
+## Bundled audio — CC0 1.0 Universal (public domain)
 
-### 1. Virtuosity Drums — acoustic kit
+### 1. Virtuosity Drums — acoustic drum kit (only bundled instrument)
 
 - **Authors:** Versilian Studios LLC and Karoryfer Samples
 - **Source:** <https://github.com/sfzinstruments/virtuosity_drums>
@@ -45,28 +45,15 @@ The generated files in `public/samples/kit/` map to these original files:
 | `cowbell_v1_1.wav`, `cowbell_v1_2.wav` | `Cowbell1_Normal_v1_rr1_Close.wav`, `Cowbell1_Normal_v2_rr2_Close.wav` |
 | `claves_v1_1.wav` … `claves_v1_3.wav` | `Claves1_Hit_v1_rr1_Close.wav`, `Claves1_Hit_v2_rr2_Close.wav`, `Claves1_Hit_v3_rr3_Close.wav` |
 
-### 2. “tabla bols” — mmiron
-
-- **Author:** mmiron (Freesound user)
-- **Original pack:** <https://freesound.org/people/mmiron/packs/8162/> — Freesound pack 8162, “tabla bols”
-- **License:** Creative Commons 0 (public domain) for every file in the pack, per the pack's `_readme_and_license.txt` (CC0 1.0 Universal).
-- **Mirror used for reproducible downloads:** <https://github.com/idaljot/gurbani-shabad-search/tree/main/sample-sources/8162__mmiron__tabla-bols>, pinned commit `82d2a35bc759a148de88b08882e53985d4807d1a`. The mirror includes the original Freesound pack license file.
-- **Processing:** trimmed, DC offset removed, peak-normalised, edge fades, 16-bit/44.1 kHz mono WAV. Dha and Dhin are layered at playback from separate bayan and dayan samples; no unaltered commercial recordings are involved.
-
-| Generated files | Original files | Used for |
-|---|---|---|
-| `tablaGhe_v1_1.wav`, `_v1_2.wav`, `_v1_3.wav` | `130404__mmiron__ghe_3.wav`, `130405__mmiron__ghe_2.wav`, `130410__mmiron__ghe_5.wav` | Bayan (Ge) — Dha/Dhin bass layer |
-| `tablaTin_v1_1.wav`, `_v1_2.wav`, `_v1_3.wav` | `130416__mmiron__tun.wav`, `130419__mmiron__tun_2.wav`, `130420__mmiron__tun_3.wav` | Dayan open ring (Tin/Tun) |
-| `tablaNa_v1_1.wav`, `_v1_2.wav`, `_v1_3.wav` | `130421__mmiron__na.wav`, `130422__mmiron__na-open.wav`, `130428__mmiron__na_sharp.wav` | Dayan Na (Dha treble layer, khali Dha) |
-| `tablaTa_v1_1.wav`, `_v1_2.wav`, `_v1_3.wav` | `130429__mmiron__te.wav`, `130418__mmiron__te_2.wav`, `130426__mmiron__tas.wav` | Dayan closed Ta / Te |
-
-### 3. Re-generated local assets
+### 2. Original project assets
 
 - `public/icon.svg`, `public/icon-192.png`, `public/icon-512.png` — original project artwork, no third-party trademarks.
 - PWA manifest, service worker and all UI/CSS/TypeScript code — original to this project; no external fonts, icon packs, or UI libraries.
 - Audio drone, generated room impulse and compressor graph — synthesized at runtime with the Web Audio API; no recordings.
+- All authored drum grooves are original to this project.
 
 ## Development-only tools (not shipped)
 
 - Vite, TypeScript, Vitest, `@types/node` — MIT / Apache-2.0 / BSD-style licenses; build-time only.
 - Python `numpy` and `soundfile` (libsndfile) — used only by `scripts/prepare_samples.py` to convert the original FLAC/WAV downloads into trimmed WAVs; not needed to build or run the site.
+- No other sample packs or audio recordings are bundled.

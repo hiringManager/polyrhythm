@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#ece8df" />
     <meta
       name="description"
-      content="Offline polyrhythm drum and drone studio: sampled acoustic kit and tabla, authored grooves, 24-PPQN timing, cycle-synced Sa-Pa drone, JSON and MIDI export."
+      content="Offline fusion and prog rock drum studio: 34 sampled-kit grooves across 4/4, 5/4, 7/8, 9/8, 11/8, 13/8, 15/8, 15/16, 17/16 and more, a polyrhythm generator, optional root-fifth drone, JSON and MIDI export."
     />
-    <title>Polyrhythm — Drum + Drone Studio</title>
+    <title>Polyrhythm — Prog &amp; Fusion Drum Studio</title>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -28,7 +28,7 @@
           </svg>
           <div class="brand-copy">
             <h1>Polyrhythm</h1>
-            <p>Drum + Drone Studio</p>
+            <p>Prog &amp; Fusion Drum Studio</p>
           </div>
         </div>
         <div class="status-cluster">
@@ -81,14 +81,14 @@
         <section class="panel pattern-panel" aria-labelledby="pattern-title">
           <header class="panel-head">
             <div>
-              <h2 id="pattern-title">Pattern</h2>
-              <p class="panel-sub">24-PPQN step grid. Click a cell to cycle accents; Shift-click clears.</p>
+              <h2 id="pattern-title">Drum pattern</h2>
+              <p class="panel-sub">Fusion &amp; prog rock grooves in 28 meters. Click a cell to cycle accents; Shift-click clears. Every groove runs on a 24-PPQN 16th-note grid.</p>
             </div>
           </header>
 
           <div class="pattern-controls">
             <label class="field">
-              <span class="field-label">Meter</span>
+              <span class="field-label">Time signature / meter</span>
               <select id="preset-select"></select>
             </label>
             <label class="field">
@@ -116,7 +116,7 @@
             <div class="field">
               <span class="field-label">Accent override</span>
               <div id="accent-mode" class="segmented" role="group" aria-label="Accent override mode">
-                <button type="button" data-mode="authentic" class="is-active" aria-pressed="true">Authentic</button>
+                <button type="button" data-mode="authentic" class="is-active" aria-pressed="true">Full accents</button>
                 <button type="button" data-mode="flat" aria-pressed="false">Flat</button>
                 <button type="button" data-mode="apex" aria-pressed="false">Apex</button>
               </div>
@@ -151,8 +151,8 @@
             <div id="lane-grid" class="lane-grid"></div>
           </div>
           <p class="grid-help">
-            Cell letters: <b>S</b> sam, <b>B</b> backbeat, <b>G</b> group, <b>A</b> apex, <b>K</b> khali, <b>g</b> ghost.
-            Dimmed ghost cells are gated by density. Use the grouping and counting notes above as your reference.
+            Cell letters: <b>D</b> downbeat, <b>B</b> backbeat, <b>G</b> group, <b>A</b> apex, <b>O</b> offbeat, <b>g</b> ghost.
+            Dimmed ghost cells are optional ghost notes gated by density. Use the grouping and counting notes above as your reference.
           </p>
 
           <details id="meter-editor" class="editor">
@@ -194,18 +194,18 @@
           <section class="panel drone-panel" aria-labelledby="drone-title">
             <header class="panel-head panel-head-row">
               <div>
-                <h2 id="drone-title">Drone</h2>
-                <p class="panel-sub">Sa–Pa stereo bank, high-passed at 120 Hz.</p>
+                <h2 id="drone-title">Optional drone</h2>
+                <p class="panel-sub">Practice pad: root + fifth + octave, high-passed at 120 Hz. Off by default — drums first.</p>
               </div>
               <label class="switch" for="drone-enabled">
-                <input id="drone-enabled" type="checkbox" checked />
+                <input id="drone-enabled" type="checkbox" />
                 <span class="switch-track" aria-hidden="true"></span>
-                <span id="drone-enabled-label" class="switch-label">On</span>
+                <span id="drone-enabled-label" class="switch-label">Off</span>
               </label>
             </header>
 
             <label class="field">
-              <span class="field-label">Root (Sa)</span>
+              <span class="field-label">Root note</span>
               <select id="drone-root"></select>
             </label>
 
@@ -223,7 +223,7 @@
                 <input id="drone-lfo" type="range" min="0" max="1" step="0.01" value="0.4" />
               </label>
               <label class="field slider-field">
-                <span class="field-label">Duck on sam <output id="drone-duck-output" for="drone-duck">22%</output></span>
+                <span class="field-label">Duck on downbeat <output id="drone-duck-output" for="drone-duck">22%</output></span>
                 <input id="drone-duck" type="range" min="0" max="0.6" step="0.01" value="0.22" />
               </label>
             </div>
@@ -244,16 +244,16 @@
               <input id="import-file" class="visually-hidden" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" />
             </div>
             <p class="field-hint">
-              JSON stores the whole studio state. MIDI is one cycle, format 0 at 24 PPQN, with tempo, cycle time signature, swing ticks,
-              density gating and accent velocities applied. Older JSON project files still import; retired log data is ignored.
+              JSON stores the whole studio state (schema v3). MIDI is one cycle, format 0 at 24 PPQN, with tempo, cycle time signature,
+              swing ticks, density gating and accent velocities applied, ready to drop into a DAW.
             </p>
-            <p class="credit">Samples: Virtuosity Drums · mmiron tabla bols (CC0)</p>
+            <p class="credit">Acoustic kit samples: Virtuosity Drums (CC0)</p>
           </section>
         </aside>
       </main>
 
       <footer class="footer">
-        <span>24 PPQN grid</span>
+        <span>24 PPQN · 34 fusion &amp; prog grooves</span>
         <span>25 ms scheduler / 100 ms lookahead</span>
         <span>Space: play / pause (outside a control)</span>
         <span>Local assets only</span>
@@ -262,7 +262,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <noscript>
-      <div class="noscript">Polyrhythm Studio needs JavaScript and Web Audio to run.</div>
+      <div class="noscript">Polyrhythm Drum Studio needs JavaScript and Web Audio to run.</div>
     </noscript>
   </body>
 </html>

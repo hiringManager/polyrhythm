@@ -630,8 +630,8 @@ export class JamEngine {
     }
     if (included.length > 0 || step === 0) {
       const isDownbeat = step === 0;
-      const hasSam = included.some((hit) => hit.articulation === 'sam');
-      if (isDownbeat || hasSam) this.scheduleDroneDuck(when);
+      const hasDownbeatAccent = included.some((hit) => hit.articulation === 'downbeat');
+      if (isDownbeat || hasDownbeatAccent) this.scheduleDroneDuck(when);
     }
     this.visualQueue.push({ step, cycle, time: when, hits: included });
     if (this.visualQueue.length > 64) this.visualQueue.splice(0, this.visualQueue.length - 64);

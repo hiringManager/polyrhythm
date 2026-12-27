@@ -267,8 +267,8 @@ export function parseStudioObject(raw: unknown): PersistedStudioState {
 /* Project file                                                       */
 /* ------------------------------------------------------------------ */
 
-/** Legacy schema v1 files included a practiceLog array; it is ignored on import and no longer exported. */
-const SUPPORTED_PROJECT_VERSIONS = [1, PROJECT_SCHEMA_VERSION];
+/** Project files are exported with the current schema version; older files must be re-exported. */
+const SUPPORTED_PROJECT_VERSIONS = [PROJECT_SCHEMA_VERSION];
 
 export function buildProjectFile(studio: PersistedStudioState): ProjectFile {
   return {
@@ -329,10 +329,6 @@ export const GM_DRUM_NOTES: Record<string, number> = {
   shaker: 82,
   cowbell: 56,
   claves: 75,
-  tablaGhe: 64,
-  tablaTin: 63,
-  tablaNa: 63,
-  tablaTa: 62,
 };
 
 interface MidiEvent {
@@ -382,7 +378,7 @@ function buildTrackChunk(events: MidiEvent[], endTick: number): number[] {
 
 function midiNoteDurationTicks(variant: string, articulation: string, ticksPerStep: number): number {
   if (articulation === 'ghost') return Math.max(1, Math.round(ticksPerStep * 0.5));
-  if (articulation === 'khali') return Math.max(1, Math.round(ticksPerStep * 0.65));
+  if (articulation === 'offbeat') return Math.max(1, Math.round(ticksPerStep * 0.65));
   if (variant === 'crash' || variant === 'rideBell' || variant === 'hatOpen') {
     return Math.max(1, Math.round(ticksPerStep * 2));
   }
@@ -483,7 +479,7 @@ export function createDefaultStudioState(): PersistedStudioState {
     density: BUILTIN_GROOVES[0].density,
     masterVolume: 0.82,
     drone: {
-      enabled: true,
+      enabled: false,
       rootName: 'C3',
       rootHz: 130.81,
       level: 0.45,

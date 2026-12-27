@@ -1,7 +1,7 @@
 {
-  "name": "Polyrhythm — Drum + Drone Studio",
+  "name": "Polyrhythm — Prog & Fusion Drum Studio",
   "short_name": "Polyrhythm",
-  "description": "Offline polyrhythm drum and drone studio with a sampled acoustic kit, tabla Teental, authored grooves, 24-PPQN timing, JSON and MIDI export.",
+  "description": "Offline fusion and prog rock drum studio: 34 sampled-kit grooves across odd and compound meters, a polyrhythm generator, optional drone, JSON and MIDI export.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

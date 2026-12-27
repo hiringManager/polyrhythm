@@ -3,5 +3,7 @@ dist/
 .vite/
 .sample-cache/
 *.local
+__pycache__/
+*.pyc
 .DS_Store
 Thumbs.db

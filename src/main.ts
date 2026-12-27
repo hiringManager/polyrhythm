@@ -1,4 +1,4 @@
-/* Polyrhythm · Drum + Drone Jam Studio — DOM wiring, rendering and interaction. */
+/* Polyrhythm — Prog & Fusion Drum Studio: DOM wiring, rendering and interaction. */
 
 import './styles.css';
 import { JamEngine } from './audio/engine';
@@ -58,15 +58,15 @@ import {
 /* Constants and DOM references                                       */
 /* ------------------------------------------------------------------ */
 
-const STUDIO_KEY = 'polyrhythm.studio.v1';
-/** Older builds stored a practice log here. It is no longer used and is removed on boot. */
-const LEGACY_LOG_KEY = 'polyrhythm.practice.v1';
+const STUDIO_KEY = 'polyrhythm.studio.v2';
+/** Retired storage keys from older builds are removed on boot. */
+const LEGACY_STORAGE_KEYS = ['polyrhythm.studio.v1', 'polyrhythm.practice.v1'];
 
-const MODE_LABELS: Record<AccentMode, string> = { authentic: 'Authentic', flat: 'Flat', apex: 'Apex only' };
+const MODE_LABELS: Record<AccentMode, string> = { authentic: 'Full', flat: 'Flat', apex: 'Apex only' };
 const MODE_HINTS: Record<AccentMode, string> = {
   authentic: 'Stored accents drive timbre, layer and dynamics.',
   flat: 'Every hit gets neutral articulation — same groove, no dynamic accents.',
-  apex: 'Only sam / apex hits keep full articulation; all other hits play soft and tight.',
+  apex: 'Only downbeat / apex hits keep full articulation; all other hits play soft and tight.',
 };
 const LANE_SUBTITLES: Record<LaneId, string> = {
   kick: 'bass drum',
@@ -75,10 +75,8 @@ const LANE_SUBTITLES: Record<LaneId, string> = {
   toms: 'high · low',
   perc: 'shaker · cowbell · claves',
   cymbal: 'crash · ride bell',
-  bayan: 'tabla bass',
-  dayan: 'tabla treble',
 };
-const LANE_ORDER: readonly LaneId[] = ['kick', 'snare', 'hat', 'toms', 'perc', 'cymbal', 'bayan', 'dayan'];
+const LANE_ORDER: readonly LaneId[] = ['kick', 'snare', 'hat', 'toms', 'perc', 'cymbal'];
 const SUBDIVISION_OPTIONS: Record<BeatUnit, number[]> = {
   4: [1, 2, 3, 4, 6, 8, 12, 24],
   8: [1, 2, 3, 4, 6, 12],
@@ -409,21 +407,55 @@ function builtinMeterForCurrent(): Meter | null {
   return !wasMeterCustomised(studio.meter) ? candidate : null;
 }
 
+const METER_FAMILIES = ['Common time', 'Odd & compound', '16th-note riffs', 'Polyrhythm'] as const;
+type MeterFamily = (typeof METER_FAMILIES)[number];
+
+function meterFamily(meter: Meter): MeterFamily {
+  if (meter.polyrhythm) return 'Polyrhythm';
+  if (meter.beatUnit === 16) return '16th-note riffs';
+  const signature = `${meter.stepsPerCycle / meter.subdivision}/${meter.beatUnit}`;
+  if (signature === '4/4' || signature === '3/4' || signature === '2/4') return 'Common time';
+  return 'Odd & compound';
+}
+
+function populateGroupedSelect(
+  select: HTMLSelectElement,
+  groups: Array<{ label: string; options: Array<{ value: string; label: string; disabled?: boolean }> }>,
+): void {
+  const fragment = document.createDocumentFragment();
+  for (const group of groups) {
+    if (group.options.length === 0) continue;
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = group.label;
+    for (const option of group.options) {
+      const node = document.createElement('option');
+      node.value = option.value;
+      node.textContent = option.label;
+      if (option.disabled) node.disabled = true;
+      optgroup.appendChild(node);
+    }
+    fragment.appendChild(optgroup);
+  }
+  select.replaceChildren(fragment);
+}
+
 function syncPatternSelectors(): void {
   const meter = studio.meter;
   const builtinMeter = builtinMeterForCurrent();
+  const workingId = builtinMeter && BUILTIN_METERS.some((item) => item.id === builtinMeter.id) ? builtinMeter.id : '__working__';
 
-  const presetOptions: Array<{ value: string; label: string }> = BUILTIN_METERS.map((item) => ({
-    value: item.id,
-    label: item.name,
+  const presetGroups: Array<{ label: string; options: Array<{ value: string; label: string }> }> = METER_FAMILIES.map((family) => ({
+    label: family,
+    options: BUILTIN_METERS.filter((item) => meterFamily(item) === family).map((item) => ({
+      value: item.id,
+      label: item.name,
+    })),
   }));
-  if (!builtinMeter) {
-    presetOptions.push({ value: '__working__', label: `Working meter · ${meter.name}` });
-  } else if (!BUILTIN_METERS.some((item) => item.id === builtinMeter.id)) {
-    presetOptions.push({ value: '__working__', label: `Working meter · ${meter.name}` });
+  if (workingId === '__working__') {
+    presetGroups.push({ label: 'Current / custom', options: [{ value: '__working__', label: `Working meter · ${meter.name}` }] });
   }
-  populateSelect(presetSelect, presetOptions);
-  presetSelect.value = builtinMeter && BUILTIN_METERS.some((item) => item.id === builtinMeter.id) ? builtinMeter.id : '__working__';
+  populateGroupedSelect(presetSelect, presetGroups);
+  presetSelect.value = workingId;
 
   const builtinGrooves = builtinMeter ? getBuiltinGroovesForMeter(builtinMeter.id) : [];
   const currentGroove = studio.groove;
@@ -461,24 +493,19 @@ function syncPatternSelectors(): void {
   }
 }
 
+function pulseNoteName(beatUnit: BeatUnit): string {
+  return beatUnit === 4 ? 'quarter' : beatUnit === 8 ? 'eighth' : 'sixteenth';
+}
+
 function describeGrouping(meter: Meter): string {
-  const pulseCounts = meter.groups.map((group) => group / meter.subdivision);
-  switch (meter.id) {
-    case 'meter-44':
-      return 'four quarter-note beats · groups [4, 4, 4, 4] steps = four beats of four 16ths';
-    case 'meter-54':
-      return '12 + 8 sixteenth steps = three plus two quarter-note pulses';
-    case 'meter-78':
-      return '4 + 4 + 6 sixteenth steps = 2 + 2 + 3 eighth-note pulses';
-    case 'meter-teental':
-      return 'four vibhagas of four matras · groups [4, 4, 4, 4]';
-    default: {
-      const pulseWords = pulseCounts.every((count) => Number.isInteger(count))
-        ? ` = ${pulseCounts.join(' + ')} pulse${pulseCounts.reduce((sum, count) => sum + count, 0) === 1 ? '' : 's'}`
-        : '';
-      return `${meter.groups.join(' + ')} steps${pulseWords}`;
-    }
+  if (meter.polyrhythm) {
+    return `${meter.stepsPerCycle} sixteenth cells = ${meter.polyrhythm.a} pulses against ${meter.polyrhythm.b}`;
   }
+  const pulseCounts = meter.groups.map((group) => group / meter.subdivision);
+  const pulseWords = pulseCounts.every((count) => Number.isInteger(count))
+    ? ` = ${pulseCounts.join(' + ')} ${pulseNoteName(meter.beatUnit)}-note pulse${pulseCounts.reduce((sum, count) => sum + count, 0) === 1 ? '' : 's'}`
+    : '';
+  return `${meter.groups.join(' + ')} sixteenth cells${pulseWords}`;
 }
 
 function renderGrooveInfo(): void {
@@ -580,7 +607,7 @@ function renderDroneReadout(): void {
   const cycle = cycleDurationSeconds(studio.meter, studio.bpm);
   const lfo = 1 / Math.max(0.25, cycle);
   const state = studio.drone.enabled ? 'on' : 'off';
-  droneReadout.textContent = `Drone ${state} · Sa ${root.toFixed(1)} Hz · Pa ${fifth.toFixed(1)} Hz · LFO ${lfo.toFixed(2)} Hz (${cycle.toFixed(2)} s cycle) · HPF 120 Hz`;
+  droneReadout.textContent = `Drone ${state} · Root ${root.toFixed(1)} Hz · Fifth ${fifth.toFixed(1)} Hz · LFO ${lfo.toFixed(2)} Hz (${cycle.toFixed(2)} s cycle) · HPF 120 Hz`;
 }
 
 function renderLegend(): void {
@@ -663,12 +690,11 @@ function renderGrid(): void {
   const markers = groove.markersByStep;
   const hasMarkers = Array.isArray(markers) && markers.some((marker) => marker !== null && marker !== '');
   if (hasMarkers) {
-    addRowLabel('Tala marks', { head: true });
+    addRowLabel('Markers', { head: true });
     for (let step = 0; step < steps; step += 1) {
       const marker = markers?.[step] ?? null;
       const cell = document.createElement('div');
       cell.className = `marker-cell${marker ? ' is-marked' : ''}`;
-      if (marker && /^khali/i.test(marker)) cell.dataset.markerKind = 'khali';
       cell.textContent = marker ?? '';
       if (marker) cell.title = marker;
       register(step, cell);
@@ -678,7 +704,7 @@ function renderGrid(): void {
   const labels = groove.labelsByStep;
   const hasLabels = Array.isArray(labels) && labels.some((label) => label !== null && label !== '');
   if (hasLabels) {
-    addRowLabel('Bols', { head: true });
+    addRowLabel('Labels', { head: true });
     for (let step = 0; step < steps; step += 1) {
       const label = labels?.[step] ?? null;
       const cell = document.createElement('div');
@@ -764,7 +790,7 @@ function renderGrid(): void {
 
       if (!hit) {
         button.classList.add('is-empty');
-        button.title = `Step ${step + 1} · ${laneLabel} · empty. Click to add a sam hit.`;
+        button.title = `Step ${step + 1} · ${laneLabel} · empty. Click to add a downbeat hit.`;
       } else if (resolved) {
         button.dataset.accent = hit.accent;
         const gated = resolved.isFill && !resolved.included;
@@ -774,7 +800,7 @@ function renderGrid(): void {
           `Stored accent: ${ACCENT_LABELS[hit.accent]} (${ARTICULATIONS[hit.accent].soundLabel})`,
           `Sounds as: ${resolved.articulation === 'neutral' ? 'neutral (flat)' : ACCENT_LABELS[resolved.articulation]} in ${MODE_LABELS[studio.accentMode]} mode`,
         ];
-        if (hit.label) detail.push(`Bol: ${hit.label}`);
+        if (hit.label) detail.push(`Label: ${hit.label}`);
         detail.push(`Sample: ${SAMPLE_LABEL(hit.variant)}`);
         if (gated) detail.push(`Gated by density until ${resolved.fillRank}%`);
         detail.push('Click: next accent · Shift-click: clear');
@@ -842,7 +868,7 @@ function handleCellEdit(step: number, lane: LaneId, clear: boolean): void {
     if (!groove.lanes.includes(lane)) {
       groove.lanes = [...groove.lanes, lane].sort((left, right) => LANE_ORDER.indexOf(left) - LANE_ORDER.indexOf(right));
     }
-    const added: GrooveHit = { lane, accent: 'sam', variant: LANE_INFO[lane].defaultVariant };
+    const added: GrooveHit = { lane, accent: 'downbeat', variant: LANE_INFO[lane].defaultVariant };
     hits.push(added);
   }
   hits.sort((left, right) => LANE_ORDER.indexOf(left.lane) - LANE_ORDER.indexOf(right.lane));
@@ -929,8 +955,8 @@ function buildRatio(a: number, b: number): void {
     return;
   }
   if (a === 3 && b === 4) {
-    const meter = getBuiltinMeter('meter-34');
-    const groove = getBuiltinGroove('three-four-pocket');
+    const meter = getBuiltinMeter('meter-poly-34');
+    const groove = getBuiltinGroove('poly-34-pocket');
     if (meter && groove) {
       loadMeterAndGroove(cloneMeter(meter), cloneGroove(groove), true);
       showToast('Built 3:4 polyrhythm — 12 pulses per cycle, apex at step 1.', 'success');
@@ -1031,7 +1057,7 @@ function syncDroneControls(): void {
   const drone = studio.drone;
   const options: Array<{ value: string; label: string }> = ROOT_NOTES.map((note) => ({
     value: note.name,
-    label: `${note.name.replace('#', '♯')} · ${formatHz(note.hz)} (Sa)`,
+    label: `${note.name.replace('#', '♯')} · ${formatHz(note.hz)}`,
   }));
   const known = ROOT_NOTES.find((note) => note.name === drone.rootName);
   if (!known) {
@@ -1584,9 +1610,9 @@ function wireEvents(): void {
 /* ------------------------------------------------------------------ */
 
 function boot(): void {
-  // Remove the retired practice-log key from older builds.
+  // Remove retired storage keys from older builds.
   try {
-    window.localStorage.removeItem(LEGACY_LOG_KEY);
+    for (const key of LEGACY_STORAGE_KEYS) window.localStorage.removeItem(key);
   } catch {
     // storage unavailable; nothing to clean up
   }

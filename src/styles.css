@@ -1,4 +1,4 @@
-/* Polyrhythm — Drum + Drone Studio */
+/* Polyrhythm — Prog & Fusion Drum Studio */
 
 :root {
   color-scheme: light;
@@ -619,9 +619,10 @@ input::placeholder {
 
 /* ---------- Layout and panels ---------- */
 
+/* The drum pattern owns the full width; drone and project tools sit below it. */
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 322px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-items: start;
 }
@@ -638,9 +639,10 @@ input::placeholder {
 }
 
 .side-stack {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: 18px;
+  align-items: start;
   min-width: 0;
 }
 
@@ -1102,11 +1104,6 @@ input::placeholder {
   font-weight: 700;
 }
 
-.marker-cell[data-marker-kind="khali"] {
-  border-bottom-color: var(--color-khali);
-  color: var(--color-khali);
-}
-
 .label-cell {
   color: var(--ink);
   font-family: var(--font-sans);
@@ -1300,7 +1297,7 @@ input::placeholder {
 }
 
 /* Accent colours (paper palette) */
-[data-accent="sam"] {
+[data-accent="downbeat"] {
   --accent: #c9482c;
 }
 
@@ -1316,7 +1313,7 @@ input::placeholder {
   --accent: #946717;
 }
 
-[data-accent="khali"] {
+[data-accent="offbeat"] {
   --accent: #3c608d;
 }
 
@@ -1326,7 +1323,7 @@ input::placeholder {
 
 :root {
   --color-backbeat: #25231f;
-  --color-khali: #3c608d;
+  --color-offbeat: #3c608d;
 }
 
 /* ---------- Meter & group editor ---------- */
@@ -1609,10 +1606,6 @@ input::placeholder {
 /* ---------- Responsive ---------- */
 
 @media (max-width: 1080px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr) 292px;
-  }
-
   .pattern-controls {
     grid-template-columns: 1fr 1fr;
   }
@@ -1639,14 +1632,8 @@ input::placeholder {
 }
 
 @media (max-width: 880px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .side-stack {
-    display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-    align-items: start;
   }
 
   .groove-info {

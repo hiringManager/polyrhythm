@@ -1,6 +1,6 @@
-/* Core types for Polyrhythm Drum + Drone Jam Studio. */
+/* Core types for Polyrhythm — Prog & Fusion Drum Studio. */
 
-export const ACCENTS = ['sam', 'backbeat', 'group', 'apex', 'khali', 'ghost'] as const;
+export const ACCENTS = ['downbeat', 'backbeat', 'group', 'apex', 'offbeat', 'ghost'] as const;
 export type Accent = (typeof ACCENTS)[number];
 
 export const ACCENT_MODES = ['authentic', 'flat', 'apex'] as const;
@@ -9,7 +9,7 @@ export type AccentMode = (typeof ACCENT_MODES)[number];
 /** Accents from the grammar plus the neutral articulation used by "flat" mode. */
 export type Articulation = Accent | 'neutral';
 
-export const LANE_IDS = ['kick', 'snare', 'hat', 'toms', 'perc', 'cymbal', 'bayan', 'dayan'] as const;
+export const LANE_IDS = ['kick', 'snare', 'hat', 'toms', 'perc', 'cymbal'] as const;
 export type LaneId = (typeof LANE_IDS)[number];
 
 /** Default single-lane voice roles (used when describing the accent grammar and for empty cell placement). */
@@ -58,7 +58,7 @@ export interface GrooveHit {
   accent: Accent;
   /** Sample variant id from SAMPLE_VARIANTS. */
   variant: string;
-  /** Optional syllabic or counting label (e.g. tabla bol). */
+  /** Optional per-hit label (counting syllable, sticking, or section cue). */
   label?: string;
   /** Optional per-hit fill threshold (0..100); ghost hits default to a deterministic hash. */
   fill?: number;
@@ -195,7 +195,7 @@ export interface PersistedStudioState {
   drone: DroneSettings;
 }
 
-export const PROJECT_SCHEMA_VERSION = 2;
+export const PROJECT_SCHEMA_VERSION = 3;
 
 export interface ProjectFile {
   kind: 'polyrhythm-jam-project';

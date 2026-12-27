@@ -1,197 +1,273 @@
-# Polyrhythm — Drum + Drone Studio
+# Polyrhythm · Prog & Fusion Drum Studio
 
-An offline-first static rhythm studio for GitHub Pages. A sampled acoustic drum kit and real tabla bols sit inside a 24-PPQN step grid with authored grooves, accent-aware synthesis, a cycle-synced Sa–Pa drone, and JSON/MIDI export.
+An offline-first, static **drum pattern studio** for Western fusion and progressive rock. The drum groove is the main event: 34 hand-authored grooves for a sampled acoustic kit across 28 meters, from 4/4 and 3/4 through 5/4, 5/8, 7/8 (three groupings), 9/8, 11/8, 12/8, 13/8, 15/8, 15/16, 17/16 and more. A 3:4 polyrhythm etude and a generator for any curated `A:B` ratio sit alongside the groove library, and an optional root–fifth–octave practice drone is off by default.
 
-No accounts, analytics, CDNs, remote fonts, or runtime network calls. Every sample is bundled in `public/samples/` and precached by a generated service worker.
+No accounts, analytics, CDNs, remote fonts, or runtime network calls. Every drum sample is bundled in `public/samples/kit/` and precached by a generated service worker.
 
 ## Quick start
 
 ```bash
 npm install
 npm run dev       # http://127.0.0.1:5173
-npm test          # 44 geometry, groove, accent, sample and MIDI checks
+npm test          # 45 library, accent, timing, sample, persistence and MIDI checks
 npm run build     # type-check + static build into dist/
-npm run preview   # production build at http://127.0.0.1:4173
+npm run preview   # serve the production build at http://127.0.0.1:4173
 ```
 
-Open the page and press **Play** (or tap a non-control area and press **Space**). The first gesture unlocks the `AudioContext`, loads and decodes the local kit, and starts the drone if it is enabled.
+Open the page and press **Play** (or tap a non-control area and press **Space**). The first gesture unlocks the `AudioContext`, loads and decodes the local drum kit, and starts playback. Pick a **time signature / meter**, then a **groove**; the default is the 4/4 Fusion Pocket at 104 BPM. Turn on the optional **drone** only if you want a pitch reference while practising.
 
-## What it does
+## Drum-first design
 
-- **Real recorded drums, not pure synthesis.** 65 bundled CC0 WAVs (17 sample views) with velocity layers, round-robin takes, open-hat choking, a generated room impulse and master compression.
-- **Song-ready grooves.** Rock/Pop backbeat, four-on-the-floor disco-pop, swung boom-bap, two 5/4 `3+2` grooves, two 7/8 `2+2+3` grooves, a 3:4 polyrhythm groove, and an authentic Teental theka with real bayan/dayan bols.
-- **Accurate grids.** 24 PPQN, whole-tick step divisions, no random timing. Swing is expressed as integer 24-PPQN tick delays and applied identically to audio and MIDI.
-- **Polyrhythm generator.** Curated ratios and custom `A:B` (`2–8`, `lcm ≤ 30`), always exactly `lcm(A, B)` pulses per cycle with deterministic apex coordinates.
-- **Editable passes.** Click any grid cell to cycle `empty → S → B → G → A → K → g → empty`; Shift-click, right-click or Delete clears. Add instrument lanes, edit the meter/grouping, reset the groove, or switch between Authentic / Flat / Apex accent overrides.
-- **Cycle-synced drone.** Selectable Sa (C3–B3), fifth at `1.5 × root`, stereo-detuned oscillator bank, 120 Hz HPF, brightness low-pass, LFO at one cycle per bar, and configurable ducking on sam/downbeats. The panel shows a live technical readout of Sa, Pa, LFO frequency and cycle length.
-- **Transport extras.** Tap tempo (Tap button), BPM ±1 buttons, master volume, cycle/step readout, progress bar, and Space to toggle play/pause when focus is not inside a control.
-- **Local persistence.** Working meter, groove, BPM, mode, density, volume and drone settings autosave under `polyrhythm.studio.v1`. No practice log is stored or exported.
-- **Offline PWA.** A build-generated precache-first service worker stores every emitted asset (including all 65 WAVs) under a relative scope, with local manifest and icons.
-
-## Requirements → implementation
+- **The pattern panel spans the full width.** Groove, grouping, counting notes, grid and controls are the primary screen; the optional drone and project tools sit below it.
+- **Western kit only.** Kick, snare, hi-hat, toms, percussion and cymbals from the Virtuosity Drums acoustic kit. There is no second instrument or style library competing with the drums.
+- **Odd and compound meters are first-class.** 5/4 (3+2 and 2+3), 5/8 (2+3 and 3+2), 6/8, 7/4, 7/8 (2+2+3, 3+2+2, 2+3+2), 9/4, 9/8 (3+3+3 and 2+2+2+3), 11/8, 12/8, 13/8, 15/8, 6/4 and the 16th-note riff meters 5/16 through 17/16 are all authored, not just supported by an editor.
+- **Prog and fusion vocabulary.** 3+3+2 kick hemiolas, half-time backbeats, ghost-note snares, hi-hat chokes, tom pickups, ride-bell lifts and open-hat turnarounds are written into the grooves.
+- **Polyrhythms stay.** The 3:4 grid and the `A:B` generator remain as a focused cross-rhythm tool inside a drum-first studio.
+- **Drone is optional.** A synthesized root + fifth + octave pad can be enabled for pitch reference; it is off on first run.
 
 | Requirement | Where it lives |
 |---|---|
-| Every meter uses `{ stepsPerCycle, subdivision, groups, accentsByStep }` with `sum(groups) === stepsPerCycle` | `src/types.ts`; `BUILTIN_METERS` and validators in `src/audio/presets.ts` |
-| Polyrhythms `A:B` use `lcm(A, B)` pulses per cycle with deterministic coincidences | `makePolyrhythmMeter`, `makePolyrhythmGroove`; tested in `tests/studio.test.ts` |
-| Accents change gain **and** synthesis parameters, never gain alone | `ARTICULATIONS` + engine parameter shaping; every accent pair is tested for ≥ 2 non-gain differences |
-| 25 ms wake-up / 100 ms lookahead, all audio scheduled on the AudioContext clock, no direct timer triggers | `JamEngine` in `src/audio/engine.ts` |
+| Drum patterns are the primary content | `BUILTIN_METERS` / `BUILTIN_GROOVES` in `src/audio/presets.ts`, full-width pattern panel in `index.html` and `src/styles.css` |
+| Western fusion and prog rock grooves for all reasonable time signatures | 28 meters, 34 grooves, pinned anchor tests in `tests/studio.test.ts` |
+| Every meter uses `{ stepsPerCycle, subdivision, groups, accentsByStep }` and `sum(groups) === stepsPerCycle` | `src/types.ts`, `BUILTIN_METERS` and validators in `src/audio/presets.ts` |
+| Polyrhythms `A:B` use `lcm(A, B)` pulses per cycle with deterministic coincidences | `makePolyrhythmMeter`, `makePolyrhythmGroove`, built-in 3:4 meter/groove and tests |
+| Accents change gain **and** synthesis parameters, not gain alone | `ARTICULATIONS` + sample engine parameter shaping + tests asserting ≥ 2 non-gain changes for every accent pair |
+| 25 ms wake-up / 100 ms lookahead, AudioContext-clock scheduling | `JamEngine` in `src/audio/engine.ts` — the interval only calls `scheduleAhead()`, which books everything on `ctx.currentTime` timestamps |
 | Relative `./` asset paths for `https://<user>.github.io/<repo>/` | Vite `base: './'`, relative links in `index.html`, scope-relative service worker |
-| Realistic drums and accurate rhythms applicable to songs | Bundled CC0 recordings, velocity layers + round robin, hat choking, per-groove counting notes and exact-placement tests |
+| Realistic drums and song-ready rhythms | Bundled CC0 recordings, velocity layers + round robin, hat choking, authored groove library, per-groove counting notes |
 
 ## Meters and 24-PPQN timing
 
-`PPQN = 24`. Ticks per grid step are `24 × 4 / (beatUnit × subdivision)`, so every preset maps to whole MIDI ticks.
+`PPQN = 24`. Ticks per grid step are `24 × 4 / (beatUnit × subdivision)`, and every built-in meter is a 16th-note grid with **6 ticks per step** (so swing, density and accents behave identically across the library). Grid steps are 16th-note cells for every meter family.
 
-| Preset | Pulse value | Steps | Subdivision | `groups` | Metric grouping | Ticks/step | Cycle ticks |
-|---|---:|---:|---:|---|---|---:|---:|
-| 4/4 — Divisive | 4 | 16 | 4 | `[4,4,4,4]` | four quarter-note beats, 16th grid | 6 | 96 |
-| 5/4 — 3+2 | 4 | 20 | 4 | `[12,8]` | 12 + 8 cells = 3 + 2 beats | 6 | 120 |
-| 7/8 — Aksak 2+2+3 | 8 | 14 | 2 | `[4,4,6]` | 4 + 4 + 6 cells = 2 + 2 + 3 eighth pulses | 6 | 84 |
-| 3:4 — Polyrhythm | 4 | 12 | 4 | `[4,4,4]` | 3 pulses (0,4,8) vs 4 pulses (0,3,6,9), lcm 12 | 6 | 72 |
-| Teental — 16 matras | 4 | 16 | 1 | `[4,4,4,4]` | four vibhagas of four matras | 24 | 384 |
+### Quarter-note signatures
 
-BPM is quarter-note BPM. Cycle time = `steps × ticks/step × 60 / (BPM × 24)`.
+| Meter | Steps (16ths) | `groups` | Metric grouping | Ticks/step | Cycle ticks |
+|---|---:|---|---|---:|---:|
+| 4/4 — Common time | 16 | `[4,4,4,4]` | four quarter-note beats | 6 | 96 |
+| 3/4 — Waltz & prog | 12 | `[4,4,4]` | three quarter-note beats | 6 | 72 |
+| 2/4 — Compact drive | 8 | `[4,4]` | two quarter-note beats | 6 | 48 |
+| 5/4 — 3+2 | 20 | `[12,8]` | 3 + 2 quarter-note pulses | 6 | 120 |
+| 5/4 — 2+3 | 20 | `[8,12]` | 2 + 3 quarter-note pulses | 6 | 120 |
+| 6/4 — 3+3 | 24 | `[12,12]` | 3 + 3 quarter-note pulses | 6 | 144 |
+| 7/4 — 4+3 | 28 | `[16,12]` | 4 + 3 quarter-note pulses | 6 | 168 |
+| 9/4 — 3+3+3 | 36 | `[12,12,12]` | 3 + 3 + 3 quarter-note pulses | 6 | 216 |
 
-**Swing:** on 6-tick (16th) grids, `swingTicks` (0, 1 or 2) delays odd steps by that many ticks (50%, 58.3%, 66.7% long-short pair). The cycle length is unchanged, and MIDI receives the same tick offsets.
+### Odd and compound eighth-note signatures
 
-**Custom meters:** the Meter & group editor takes grid-step groups (for example `12+8`), a pulse value (4/8/16) and cells per pulse. Every group must contain whole pulses, `sum(groups) ≤ 48`, and each pulse must map to whole 24-PPQN ticks. Applying rebuilds a starter groove; inline preview explains every error before Apply is enabled.
+| Meter | Steps (16ths) | `groups` | Metric grouping | Ticks/step | Cycle ticks |
+|---|---:|---|---|---:|---:|
+| 5/8 — 2+3 | 10 | `[4,6]` | 2 + 3 eighth-note pulses | 6 | 60 |
+| 5/8 — 3+2 | 10 | `[6,4]` | 3 + 2 eighth-note pulses | 6 | 60 |
+| 6/8 — 3+3 | 12 | `[6,6]` | 3 + 3 eighth-note pulses | 6 | 72 |
+| 7/8 — 2+2+3 | 14 | `[4,4,6]` | 2 + 2 + 3 eighth-note pulses | 6 | 84 |
+| 7/8 — 3+2+2 | 14 | `[6,4,4]` | 3 + 2 + 2 eighth-note pulses | 6 | 84 |
+| 7/8 — 2+3+2 | 14 | `[4,6,4]` | 2 + 3 + 2 eighth-note pulses | 6 | 84 |
+| 9/8 — 3+3+3 | 18 | `[6,6,6]` | 3 + 3 + 3 eighth-note pulses | 6 | 108 |
+| 9/8 — 2+2+2+3 | 18 | `[4,4,4,6]` | 2 + 2 + 2 + 3 eighth-note pulses | 6 | 108 |
+| 11/8 — 3+3+3+2 | 22 | `[6,6,6,4]` | 3 + 3 + 3 + 2 eighth-note pulses | 6 | 132 |
+| 12/8 — 3+3+3+3 | 24 | `[6,6,6,6]` | four dotted-quarter beats | 6 | 144 |
+| 13/8 — 3+3+3+4 | 26 | `[6,6,6,8]` | 3 + 3 + 3 + 4 eighth-note pulses | 6 | 156 |
+| 15/8 — 3+3+3+3+3 | 30 | `[6,6,6,6,6]` | five dotted-quarter beats | 6 | 180 |
 
-## Groove library
+### Sixteenth-note signatures
 
-Each built-in groove has a suggested BPM range, a description and a “Counting” line, and is locked down by exact placement tests.
+| Meter | Steps (16ths) | `groups` | Metric grouping | Ticks/step | Cycle ticks |
+|---|---:|---|---|---:|---:|
+| 5/16 — 2+3 | 5 | `[2,3]` | 2 + 3 sixteenth-note pulses | 6 | 30 |
+| 7/16 — 2+2+3 | 7 | `[2,2,3]` | 2 + 2 + 3 sixteenth-note pulses | 6 | 42 |
+| 9/16 — 3+3+3 | 9 | `[3,3,3]` | 3 + 3 + 3 sixteenth-note pulses | 6 | 54 |
+| 11/16 — 3+3+3+2 | 11 | `[3,3,3,2]` | 3 + 3 + 3 + 2 sixteenth-note pulses | 6 | 66 |
+| 13/16 — 3+3+3+4 | 13 | `[3,3,3,4]` | 3 + 3 + 3 + 4 sixteenth-note pulses | 6 | 78 |
+| 15/16 — 4+4+4+3 | 15 | `[4,4,4,3]` | 4 + 4 + 4 + 3 sixteenth-note pulses | 6 | 90 |
+| 17/16 — 4+4+4+5 | 17 | `[4,4,4,5]` | 4 + 4 + 4 + 5 sixteenth-note pulses | 6 | 102 |
 
-- **4/4 Rock / Pop Backbeat** — kick on 1, 3, 3&; snare on 2 and 4; closed 8th hats, open hat on 4& choked on the next downbeat; density adds 16th ghost hats and a soft snare pickup on 4a.
-- **4/4 Four-on-the-Floor Pop / Disco** — kick on every quarter; snare on 2 and 4; closed hats on beats and open hats on every offbeat 8th, choked by the following closed hat; density adds 16th shaker and ghost snares on 2a and 4a.
-- **4/4 Boom-Bap (16th swing)** — kick on 1, 2a and 3&; snare on 2 and 4; 8th hats with swung 16th ghost hats; two ticks of swing (66.7%).
-- **5/4 Odd Rock (3+2)** — kick on pulses 1, 3, 4; snare on pulses 2 and 5; 8th hats, open hat on 4&; ghost snares/hats as fill.
-- **5/4 Syncopated Groove (3+2)** — kick on 1, 2&, 4, 5&; snare on pulses 2 and 5; 8th hats with open hat on 4&.
-- **7/8 Aksak Rock (2+2+3)** — kick on pulses 1, 4, 5; snare on pulses 3 and 7; hats on all seven eighth pulses, open hat on pulse 6 choked on pulse 7; ghost 16ths.
-- **7/8 Half-Time Drive (2+2+3)** — kick on pulses 1 and 5; snare on 3 and 7; low tom on pulse 4; same 8th hat framework.
-- **3:4 Polyrhythm Groove** — kick carries the 3-layer (steps 1, 5, 9); snare carries the 4-layer (steps 1, 4, 7, 10); ride bell on apex step 1; 8th hats with ghost 16ths.
-- **Teental Theka** — `Dha Dhin Dhin Dha | Dha Dhin Dhin Dha | Dha Tin Tin Ta | Ta Dhin Dhin Dha`. Sam = matra 1, Tali = matras 5 and 13, Khali = matra 9. Dha = na + ghe, Dhin = tun + ghe, Tin = tun, Ta = te/tas. Khali and its closing Ta are voiced on dayan alone (no bayan); the untouched theka has no ghost cells, so the density and swing sliders are intentionally inactive there.
+### Built-in polyrhythm
 
-**Polyrhythm generator:** curated coprime ratios plus custom `A:B` with `2 ≤ A,B ≤ 8` and `lcm ≤ 30`. It creates exactly `lcm(A,B)` steps, kick on the A-layer, snare on the B-layer where it does not coincide, cymbal on every coincidence (apex), quarter/grid hats and optional ghost hats. Building 3:4 loads the hand-authored 3:4 groove.
+| Meter | Steps | `groups` | Layers | Ticks/step | Cycle ticks |
+|---|---:|---|---|---:|---:|
+| 3:4 — Polyrhythm | 12 | `[4,4,4]` | 3 pulses (cells 0, 4, 8) against 4 pulses (cells 0, 3, 6, 9); apex at cell 0 | 6 | 72 |
+
+BPM is always quarter-note BPM. Cycle time = `steps × ticks/step × 60 / (BPM × 24)`.
+
+**Swing:** on the 6-tick (16th) grid, `swingTicks` (0, 1 or 2) delays odd steps by that many ticks. Two ticks make a 66.7% long-short 16th pair. The same offsets are used in audio scheduling and MIDI export; the cycle length is unchanged. Built-in grooves start straight (`swingTicks: 0`) and the Swing slider is live on every meter.
+
+**Custom meters:** the meter/group editor accepts grid-step groups (for example `12+8`), a pulse value (4/8/16) and cells per pulse. Every group must be a whole number of pulses, `sum(groups) ≤ 48`, each pulse must divide into whole 24-PPQN ticks, and applying rebuilds a starter groove. All editor inputs are validated with the same functions used for imports.
+
+## Groove library (34 grooves)
+
+Every groove is authored on the 16th-note grid for its meter, ships with a suggested BPM range, a written description and a **Counting** line, and is pinned by exact kick, backbeat-snare, ghost-snare and open-hat placement tests.
+
+### 4/4, 3/4 and 2/4
+
+| Groove | Style | BPM | What it plays |
+|---|---|---:|---|
+| **4/4 Fusion Pocket** *(default)* | Fusion · Funk | 104 | Kick 1, 2&, 3&; snare 2, 4; ghost snares 2a, 3e, 4a; 8th hats with 16th ghost hats; ride bell on 3. |
+| **4/4 Prog Rock Drive** | Prog rock · Hemiola | 112 | 3+3+2 kick hemiola on 1, 2&, 4 against snare on 2 and 4; low/high tom fill on 4&, 4a; 8th hats with ghost 16ths; ride bell on 3. |
+| **4/4 Prog Half-Time** | Prog rock · Half-time | 92 | Kick 1, 2&, 3&; snare on beat 3; ghost snares on 1a, 3a, 4a; low-tom pickup on 4&; 8th hats with ghost 16ths. |
+| **3/4 Prog Waltz Drive** | Prog rock · 3/4 | 132 | Kick 1, 3, 3&; snare on 2; ghost snares 2a, 3a; 8th hats with ghost 16ths; ride bell on 3. |
+| **2/4 Fusion Drive** | Fusion · 2/4 | 138 | Kick 1, 1a, 2&; snare on 2; ghost snare 2a; 8th hats with ghost 16ths. |
+
+### 5/4, 6/4, 7/4 and 9/4
+
+| Groove | Meter | BPM | What it plays |
+|---|---|---:|---|
+| **5/4 Prog Drive (3+2)** | 5/4 — 3+2 | 112 | Kick 1, 3, 4; snare 2, 5; open hat 4& choked on pulse 5; ghost snare 3a; ghost 16th hats. |
+| **5/4 Fusion Syncopation (3+2)** | 5/4 — 3+2 | 108 | Kick 1, 2&, 4, 5&; snare 2, 5; open hat 4&; ghost snare 3a. |
+| **5/4 Fusion Turnaround (2+3)** | 5/4 — 2+3 | 116 | Kick 1, 3, 4&; snare 2, 5; ghost snares 2a, 3a, 5a; open hat 5&. |
+| **6/4 Prog Gallop (3+3)** | 6/4 — 3+3 | 120 | Kick 1, 3, 4, 6; snare 2, 5; ghost snares 2a, 3a, 5a, 6a; low/high tom answers on 4&, 6&; ride bell on 4. |
+| **7/4 Prog Drive (4+3)** | 7/4 — 4+3 | 118 | Kick 1, 3, 5, 6&; snare 2, 6; ghost snares 4a, 7a; open hat 7&. |
+| **9/4 Prog Cinematic (3+3+3)** | 9/4 — 3+3+3 | 104 | Kick 1, 3&, 4, 6&, 7, 9&; snare 2, 5, 8; ghost snares 3a, 6a, 9a; ride bells on 4 and 7; open hat 9&. |
+
+### 5/8, 6/8, 7/8, 9/8, 11/8, 12/8, 13/8 and 15/8
+
+| Groove | Meter | BPM | What it plays |
+|---|---|---:|---|
+| **5/8 Prog Rush (2+3)** | 5/8 — 2+3 | 132 | Kick pulses 1, 3, 4a; snare 2, 4; ghost snare 5a; 8th hats with ghost 16ths. |
+| **5/8 Fusion Lift (3+2)** | 5/8 — 3+2 | 126 | Kick pulses 1, 4, 5; snare 3; ghost snares 2a, 5a; open hat on pulse 5. |
+| **6/8 Prog Drive (3+3)** | 6/8 — 3+3 | 116 | Kick pulses 1, 3, 4, 6; snare 4; ghost snares 2a, 5a, 6a; open hat on pulse 6; ride bell on 4. |
+| **7/8 Prog Drive (2+2+3)** | 7/8 — 2+2+3 | 108 | Kick 1, 4, 5; snare 3, 7; open hat on 6 choked by pulse 7; 8th hats with ghost 16ths. |
+| **7/8 Fusion Linear (2+2+3)** | 7/8 — 2+2+3 | 114 | Kick 1, 1a, 5, 6; snare 3, 7; ghost snares 4a, 7a; ride bell on 5. |
+| **7/8 Prog Limp (3+2+2)** | 7/8 — 3+2+2 | 108 | Kick pulses 1, 4, 6; snare 3, 7; ghost snares 2a, 5a, 7a; open hat on pulse 7. |
+| **7/8 Fusion Shift (2+3+2)** | 7/8 — 2+3+2 | 110 | Kick pulses 1, 3, 5, 6; snare 4, 7; ghost snares 2a, 7a; ride bell on 6; open hat on 7. |
+| **9/8 Prog Drive (3+3+3)** | 9/8 — 3+3+3 | 120 | Kick pulses 1, 4, 7, 8; snare 3, 6, 9; ghost snares 6a, 9a; ride bells on 4 and 7; open hat on 9. |
+| **9/8 Fusion 2+2+2+3** | 9/8 — 2+2+2+3 | 126 | Kick pulses 1, 3, 5, 7, 9; snare 2, 4, 6, 8; ghost snare 9a; ride bell on 5; open hat on 9. |
+| **11/8 Prog Drive (3+3+3+2)** | 11/8 — 3+3+3+2 | 124 | Kick pulses 1, 4, 7, 10; snare 3, 6, 9, 11; ride bell on 7; open hat on 11. |
+| **11/8 Fusion Shift (3+3+3+2)** | 11/8 — 3+3+3+2 | 116 | Kick pulses 1, 5, 7, 10; snare 3, 8, 11; ghost snares 4a, 7a, 11a; ride bell on 7; open hat on 11. |
+| **12/8 Slow-Burn Prog (3+3+3+3)** | 12/8 — 3+3+3+3 | 76 | Kick pulses 1, 6, 7, 12; snare 4, 10; ghost snares 4a, 8a, 12a; ride bell on beat 3; open hat on pulse 12. |
+| **13/8 Prog Drive (3+3+3+4)** | 13/8 — 3+3+3+4 | 128 | Kick pulses 1, 4, 7, 10, 13; snare 3, 6, 9, 12; ghost snares 11a, 13a; ride bell on 7; open hat on 13. |
+| **13/8 Fusion Shift (3+3+3+4)** | 13/8 — 3+3+3+4 | 120 | Kick pulses 1, 5, 7, 10, 12; snare 3, 8, 13; ghost snares 4a, 9a, 13a; ride bell on 7; open hat on 13. |
+| **15/8 Prog Cascade (3+3+3+3+3)** | 15/8 — 3+3+3+3+3 | 126 | Kick pulses 1, 7, 10, 14; snare 4, 13; ghost snares 6a, 9a, 15a; ride bell on 7; open hat on 15. |
+
+### 16th-note riff meters
+
+| Groove | Meter | BPM | What it plays |
+|---|---|---:|---|
+| **5/16 Prog Burst (2+3)** | 5/16 — 2+3 | 140 | Kick 16ths 1, 3, 5; snare 4; ghost snare 2; closed hats on 1, 3, 5 with ghost 16ths. |
+| **7/16 Prog Riff (2+2+3)** | 7/16 — 2+2+3 | 132 | Kick 1, 3, 5; snare 7; ghost snare 4; 8th-pulse hats with ghost 16ths. |
+| **9/16 Prog Odd (3+3+3)** | 9/16 — 3+3+3 | 138 | Kick 1, 4, 7; snare 3, 6, 9; ghost snares 5, 8; dotted-eighth hats with ghost 16ths. |
+| **11/16 Prog Riff (3+3+3+2)** | 11/16 — 3+3+3+2 | 136 | Kick 1, 4, 7, 9, 10; snare 3, 6, 11; ghost snares 5, 8. |
+| **13/16 Prog Riff (3+3+3+4)** | 13/16 — 3+3+3+4 | 134 | Kick 1, 4, 7, 10, 13; snare 3, 6, 9, 12; ghost snare 11. |
+| **15/16 Prog Drive (4+4+4+3)** | 15/16 — 4+4+4+3 | 132 | Kick 1, 5, 9, 13, 15; snare 3, 11, 15; ghost snare 7; 8th hats with ghost 16ths; ride bell on 9. |
+| **17/16 Prog Riff (4+4+4+5)** | 17/16 — 4+4+4+5 | 128 | Kick 1, 5, 9, 13, 17; snare 3, 7, 11, 15; ghost snare 16; 8th hats with ghost 16ths; ride bell on 9. |
+
+### Polyrhythm
+
+| Groove | Meter | BPM | What it plays |
+|---|---|---:|---|
+| **3:4 Polyrhythm Groove** | 3:4 — Polyrhythm | 96 | Kick plays the 3-pulse layer (steps 1, 5, 9); snare answers with the 4-pulse layer (steps 1, 4, 7, 10); ride bell marks the apex at step 1; 8th hats with ghost 16ths. |
+
+## Polyrhythm generator
+
+The **Polyrhythm** controls accept curated coprime ratios and custom `A:B` values with `2 ≤ A,B ≤ 8` and `lcm(A,B) ≤ 30` (grids up to 30 cells). The generator creates a meter with exactly `lcm(A,B)` steps: kick carries the A-layer, snare answers on the B-layer (only where it does not coincide with the A-layer), a cymbal marks every deterministic coincidence (apex), and 8th hats fill the pulse cells with ghost 16ths between. Building 3:4 loads the hand-authored 3:4 groove. Polyrhythm meters use the same accent grammar and editor as every other groove.
 
 ## Accent grammar
 
-Stored accents are `sam`, `backbeat`, `group`, `apex`, `khali`, `ghost`. The grid shows them as single-letter codes, and the read-only **Metric accents** row mirrors `meter.accentsByStep`.
+Accent storage order is `downbeat`, `backbeat`, `group`, `apex`, `offbeat`, `ghost`. Each cell in a lane cycles `empty → downbeat → backbeat → group → apex → offbeat → ghost → empty`; Shift-click (or right-click / Delete) clears. The read-only **Metric accents** strip is driven by `meter.accentsByStep`: each group start is a `group` accent, the cycle start is the `downbeat`, and other cells are `ghost`.
 
-| Code | Accent | Default voice | Gain | Articulation applied to the chosen sample |
-|---|---|---|---:|---|
-| `S` | `sam` | kick | 1.00 | High-velocity layer; pitch 1.00→0.965 over 90 ms; low-pass 5.6 kHz→480 Hz over 200 ms; natural decay |
-| `B` | `backbeat` | snare | 0.84 | High-velocity layer; pitch 1.02→1.00 over 55 ms; low-pass 8.2 kHz→2.1 kHz; natural decay |
-| `G` | `group` | perc | 0.64 | Mid velocity layer; pitch 1.008→0.995; low-pass 5.4 kHz→1.9 kHz; 90% decay envelope |
-| `A` | `apex` | bell | 0.90 | High-velocity layer; pitch 1.028→1.00 over 150 ms; high-pass 170→280 Hz; full tail |
-| `K` | `khali` | hat | 0.42 | Low-mid layer; pitch 1.045→1.028; high-pass 260→460 Hz; 55% decay envelope (damped) |
-| `g` | `ghost` | hat | 0.19 | Lowest layer; pitch 1.065→1.045; high-pass 380→720 Hz; 36% decay envelope; gated by density |
+| Accent | Default voice | Glyph | Gain | Articulation (all applied to the chosen voice sample) |
+|---|---|---:|---:|---|
+| `downbeat` | kick | D | 1.00 | High-velocity layer; pitch tilt 1.00→0.965 over 90 ms; low-pass 5.6 kHz→480 Hz over 200 ms; natural decay |
+| `backbeat` | snare | B | 0.84 | High-velocity layer; pitch 1.02→1.00 over 55 ms; low-pass 8.2 kHz→2.1 kHz; natural decay |
+| `group` | perc | G | 0.64 | Mid velocity layer; pitch 1.008→0.995; low-pass 5.4 kHz→1.9 kHz; 90% decay envelope |
+| `apex` | bell | A | 0.90 | High-velocity layer; pitch 1.028→1.00 over 150 ms; high-pass 170→280 Hz; full tail |
+| `offbeat` | hat | O | 0.42 | Low-mid velocity layer; pitch 1.045→1.028; high-pass 260→460 Hz; 55% decay envelope (lighter / damped) |
+| `ghost` | hat | g | 0.19 | Lowest velocity layer; pitch 1.065→1.045; high-pass 380→720 Hz; 36% decay envelope; gated by density |
 
-- **Authentic:** every hit uses its stored accent.
-- **Flat:** every active hit uses a neutral articulation (gain 0.52, mid velocity layer, pitch 1.004→1.0, low-pass 6.2→3.3 kHz, 72% decay) with the same samples and placement.
-- **Apex:** `sam`/`apex` hits (plus step 1 / poly coincidences) keep full articulation; all other active voices use the soft, tight ghost articulation.
+**Accent override modes:** **Full accents** applies each stored accent's articulation; **Flat** applies a neutral articulation (gain 0.52, mid velocity layer, pitch 1.004→1.0, low-pass 6.2→3.3 kHz, 72% decay) to every active hit; **Apex only** keeps full articulation for `downbeat`/`apex` hits (and step 1) and applies the `ghost` articulation to every other active voice.
 
-**Density / fill** gates only `ghost` cells. Each ghost hit has a deterministic priority (FNV-1a hash of meter id, step, lane and variant, or an explicit `fill` threshold from authored/imported data): 0% plays none, 100% plays all. Structural hits are never dropped. The grid dims gated ghost cells.
+**Density / fill** gates only stored `ghost` cells (ghost-note hats, ghost snares, ghost percussion). Each ghost hit has a deterministic priority (FNV-1a hash of meter, step, lane and variant; or an explicit `fill` threshold in imported data). At 0% none of them play; at 100% all play. Structural hits (downbeat, backbeat, group, apex, offbeat) are never dropped.
 
 ## Audio engine
 
-- **Unlock:** `AudioContext` is created/resumed lazily inside the first pointer/key gesture or Play click; later calls retry `resume()` if the context was suspended. Samples are fetched from relative `samples/...` paths and decoded with `decodeAudioData` through a six-way pool. Status is reported as locked / loading / ready / suspended / error.
-- **Scheduler:** a 25 ms `setInterval` is only a wake-up. `scheduleAhead()` books everything within a 100 ms horizon on timestamps derived from `ctx.currentTime`. Sample starts, gain envelopes, filter sweeps, hat chokes and drone automation all use future timestamps. A late wake-up drops missed time instead of bursting. BPM changes apply from the next unscheduled step; meter/subdivision changes restart cleanly from step 1. Pause/Stop fade pending voices, with pending voices held silent via an initial gain of 0.0001.
-- **Playhead:** scheduled steps carry their audio timestamps into a queue; `requestAnimationFrame` drains due events, highlights the column, and advances readouts/progress.
-- **Drums:** 17 variants, 65 WAVs, 1–3 velocity layers, 1–4 round-robin takes, deterministic rotation. Hats share a choke group: any hat stroke closes an active open hat at the new stroke’s start time. A short generated stereo impulse feeds a convolver send; a compressor and master gain sit before the destination.
-- **Drone:** root + fifth (`1.5 × root`) + octave from five detuned, panned oscillators. Chain: sum → HPF 120 Hz → brightness low-pass → LFO gain → duck gain → level → master. The sine LFO runs at `1 / cycleSeconds` with phase restarted on transport start/resume and modulates both amplitude and filter brightness. Every cycle downbeat and every resolved `sam` accent schedules a fast-attack, slow-release duck (default 22%). The drone can keep running while transport is stopped.
-- **Level safety:** samples are peak-normalised at −0.5 dBFS during preparation, variant gains balance kit pieces, and the master compressor smooths coincident layers. Master defaults to 82%.
+- **Unlock:** `AudioContext` is created lazily inside the first pointer/key gesture or Play click. Samples are fetched from relative `samples/...` URLs and decoded via `decodeAudioData` (following a 6-way concurrency pool). The status pill reports locked/loading/ready/suspended/error.
+- **Scheduler:** a 25 ms `setInterval` is used strictly as a wake-up. `scheduleAhead()` looks 100 ms ahead on `ctx.currentTime` and calls `source.start(when)`, AudioParam ramps and drone automation at exact future timestamps. Late wake-ups/tab stalls drop missed time instead of firing a catch-up burst. BPM changes apply to the next unscheduled step; meter/subdivision structure changes restart cleanly from step 0. Play/Pause/Stop cancel and fade pending voices.
+- **Playhead:** scheduled steps are queued with their AudioContext timestamps. `requestAnimationFrame` drains due events, highlights the whole column (step head, grouping block, lane cells, metric cell), updates cycle/step/pulse readouts, and advances a cycle progress bar.
+- **Drums:** 13 sample variants from 53 bundled WAVs with 1–3 velocity layers and 1–4 round-robin takes (kick, snare center, cross-stick, closed/open/pedal hi-hat, crash, ride bell, high/low tom, shaker, cowbell, claves). Round robin is deterministic per layer. Hats share a choke group: any hat hit closes a ringing open hat at the new hit's start time. A generated stereo room impulse feeds a short convolver send; a compressor and master gain sit before the destination.
+- **Optional drone:** root (C3–B3 selectable) + perfect fifth (`1.5 × root`) + octave, built from five detuned oscillators panned across the stereo field. Signal path: sum → HPF at 120 Hz → brightness low-pass → LFO gain → duck gain → drone level → master. The sine LFO runs at `1 / cycleSeconds` and modulates both amplitude and brightness; its phase restarts on transport start/resume. Every cycle downbeat and every resolved `downbeat` accent schedules a fast attack / slow release duck (depth configurable, default 22%). The drone keeps playing independently when transport stops.
+- **No clipping guard:** all sample files are peak-normalised at asset-prep time, variant gains balance kit pieces, and the master compressor smooths coincident layers. Master volume defaults to 82%.
 
-## Interface
+## Persistence, privacy, offline
 
-The UI is a paper-and-ink studio sheet rather than a glossy dashboard:
-
-- flat warm paper background with a faint 32 px rule grid, ink panels with 1 px rules and tiny corner radii;
-- one dark transport bar, one accent red (`#cf4a2c`), letter-coded sequencer cells instead of decorative glyphs;
-- condensed uppercase headings and monospaced labels/numbers; system/local fonts only;
-- no gradients for decoration, glass blur, glow, floating blobs or pill badges;
-- compact groove notes (description, counting, grid/cycle/lane/timing facts) instead of badge clutter;
-- a live technical drone readout, tap tempo, reset-groove button disabled when there is nothing to reset, and keyboard-visible focus outlines.
-
-## Persistence, offline and layout
-
-- **localStorage:** `polyrhythm.studio.v1` stores the working meter, groove, BPM, accent mode, density, master volume and drone. Saves are debounced; invalid data falls back to defaults; storage failures show a toast and leave the session usable in memory. The retired `polyrhythm.practice.v1` key is removed on boot.
-- **Service worker:** `vite.config.ts` emits `dist/sw.js` after the build with a fingerprinted cache name and a precache list of every emitted file. URLs resolve against the worker’s own directory, so the build works under `/repo/`. Cache lookups use `ignoreSearch` and `ignoreVary` (Vite preview and some hosts add `Vary: Origin`, while module scripts/styles with `crossorigin` send an Origin header). Navigations fall back to cached `index.html`.
-- **PWA manifest:** relative `start_url: "./"`, scope `./`, local SVG + 192/512 PNG icons in the paper/ink palette.
-
-```
-index.html                     UI shell: transport, pattern, grid, editor, drone, project
-src/types.ts                   Shared interfaces, accent grammar, project schema types
-src/audio/engine.ts            JamEngine: unlock, graph, scheduler, sample playback, drone
-src/audio/presets.ts           Meters, grooves, accent specs, timing, validation, resolution
-src/audio/sampleManifest.ts    Auto-generated manifest of bundled WAVs
-src/io.ts                      JSON validation/round-trip, MIDI writer, storage parsing, defaults
-src/main.ts                    DOM wiring, rendering, rAF playhead, export/import, shortcuts, SW
-src/styles.css                 Paper/ink studio styling, responsive rules
-public/samples/kit/*.wav       53 Virtuosity Drums one-shots
-public/samples/tabla/*.wav     12 mmiron tabla bol one-shots
-public/icon.svg, icon-*.png    Local PWA icons
-scripts/prepare_samples.py     Reproducible download/trim/normalise/manifest generator
-tests/studio.test.ts           44 Vitest checks
-.github/workflows/deploy.yml   Test, build and deploy dist/ to GitHub Pages
-THIRD_PARTY_NOTICES.md         CC0 sample provenance
-```
+- **localStorage:** `polyrhythm.studio.v2` stores the working meter, groove, BPM, accent mode, density, master volume and drone. The retired `polyrhythm.studio.v1` and `polyrhythm.practice.v1` keys are removed on boot. Saves are debounced; invalid stored data falls back to defaults; storage failures show a toast and leave the session usable in memory.
+- **Service worker:** `vite.config.ts` emits `dist/sw.js` after the build with a fingerprinted cache name and a precache list of every emitted file (JS, CSS, HTML, manifest, icons, all 53 WAVs). URLs are resolved against the worker's own directory, so it works under `/repo/`. Production registration uses `new URL('./sw.js', document.baseURI)`. Offline tab reloads are served cache-first; navigations fall back to the cached `index.html`.
+- **PWA manifest:** relative `start_url: "./"`, scope `./`, local SVG + 192/512 PNG icons.
 
 ## Export / import
 
-- **JSON** (`Export JSON`): `{ kind: "polyrhythm-jam-project", schemaVersion: 2, exportedAt, sampleKitVersion, studio }`. No practice log is included. Import validates meter invariants, groove length/lane/accent/sample variant, polyrhythm metadata, BPM, density, swing, drone ranges and master volume, with clear errors and no partial state mutation. Files over 4 MB are rejected. Legacy schema v1 files still import; their `practiceLog` field is ignored.
-- **MIDI** (`Export MIDI`): hand-written Standard MIDI File format 0, division 24 PPQN, channel 10, one cycle. Includes track name, tempo, time signature (cycle length over pulse value), Sam/Tali/Khali markers, and note-on/off events with accent-derived velocities and lengths. Density gating, accent override and swing ticks come from the same resolver as audio. GM notes: kick 36, snare 38, cross-stick 37, closed hat 42, open hat 46, pedal hat 44, crash 49, ride bell 53, high tom 50, low tom 45, shaker 82, cowbell 56, claves 75, bayan 64, dayan Tin/Na 63, dayan Ta 62. Tabla notes are GM approximations for DAW playback; the app plays the real tabla samples.
+- **JSON** (`Export JSON`): `{ kind: "polyrhythm-jam-project", schemaVersion: 3, exportedAt, sampleKitVersion, studio }`. Import validates meter invariants, groove length/lane/accent/sample variant, polyrhythm metadata, BPM, density, swing, drone ranges and master volume, with clear errors and no partial state mutation. Files over 4 MB are rejected. Older project schema versions are rejected with a clear message.
+- **MIDI** (`Export MIDI`): hand-written Standard MIDI File format 0, division 24 PPQN, channel 10, one cycle. Includes track name, tempo meta event, time signature (cycle length in pulse units over the pulse value), any groove markers, and note-ons/note-offs with accent-derived velocities and lengths. Density gating, accent override, swing ticks and section markers are applied using the same resolver as the audio engine. GM mapping: kick 36, snare 38, cross-stick 37, closed hat 42, open hat 46, pedal hat 44, crash 49, ride bell 53, high tom 50, low tom 45, shaker 82, cowbell 56, claves 75.
 - **Not implemented:** MIDI import. Import covers project JSON only.
+
+## Project layout
+
+```
+index.html                     UI shell, transport, drum-pattern panel, optional drone, I/O
+src/types.ts                   All shared interfaces and accent grammar constants
+src/audio/engine.ts            JamEngine: unlock, graph, scheduler, sample playback, drone
+src/audio/presets.ts           Meters, grooves, articulation specs, resolution, validators, timing helpers
+src/audio/sampleManifest.ts    Auto-generated manifest of bundled WAV views
+src/io.ts                      JSON validation/round-trip, MIDI writer, storage parsing, defaults
+src/main.ts                    DOM wiring, rendering, rAF playhead, export/import, SW setup
+src/styles.css                 Responsive studio UI (local system fonts only)
+public/samples/kit/*.wav       53 Virtuosity Drums one-shots
+public/icon.svg, icon-*.png    Local PWA icons
+scripts/prepare_samples.py     Reproducible download/trim/normalise/manifest generator
+tests/studio.test.ts           45 Vitest checks
+.github/workflows/deploy.yml   Build, test and deploy dist/ to GitHub Pages
+THIRD_PARTY_NOTICES.md         CC0 sample provenance and license details
+```
 
 ## GitHub Pages deployment
 
-1. Push the repository to GitHub (default branch `main`).
+1. Push this repository to GitHub (default branch `main`).
 2. In **Settings → Pages**, set **Source** to **GitHub Actions**.
-3. The workflow installs with `npm ci`, runs `npm test`, builds `dist/` and deploys it as the Pages artifact.
+3. The included workflow installs with `npm ci`, runs `npm test`, builds `dist/`, and deploys it as the Pages artifact.
 
-All asset URLs are relative so the site works from `https://<user>.github.io/<repo>/` without extra configuration. Service workers require HTTPS or localhost. `npm run preview` serves the production build locally; the Vite dev server does not register the service worker.
+All asset URLs are relative (`.`) so the site works from `https://<user>.github.io/<repo>/`. No repository name or custom base path is needed. The app can also be served from any static subfolder with `npx serve dist` or any HTTPS static host; service workers require HTTPS or localhost.
 
 ## Sample provenance and regeneration
 
-All bundled recordings are **CC0 1.0 Universal**. Full file lists and processing notes are in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+All recordings are **CC0 1.0 Universal** (public domain). Details and the full source file list are in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
-- Acoustic kit: [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) by Versilian Studios & Karoryfer Samples, pinned commit `9f04cf9a…`.
-- Tabla bols: [“tabla bols” by mmiron, Freesound pack 8162](https://freesound.org/people/mmiron/packs/8162/) (CC0), pinned mirror commit `82d2a35b…`.
+- Acoustic drum kit: [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) by Versilian Studios & Karoryfer Samples (pinned commit `9f04cf9a…`), close/mid mic one-shots. This is the only bundled instrument.
 
-To change the selection, edit `scripts/prepare_samples.py` and run:
+To regenerate after changing the selection in `scripts/prepare_samples.py`:
 
 ```bash
 python -m pip install numpy soundfile
 python scripts/prepare_samples.py
 ```
 
-The output WAVs (~3.3 MB total, 16-bit/44.1 kHz mono), `src/audio/sampleManifest.ts` and `public/samples/manifest.json` are committed, so neither the script nor network access is needed to build or run.
+This writes normalised 16-bit/44.1 kHz mono WAVs (about 2.6 MB total) plus `src/audio/sampleManifest.ts` and `public/samples/manifest.json`. The generated files are committed, so neither the script nor network access is required to build or run the app.
 
 ## Verification
 
-`npm test` covers:
+`npm test` covers 45 checks:
 
-- structural invariants for every built-in meter and all curated polyrhythm ratios, including lcm/apex determinism and non-coprime cases;
-- the 24-PPQN preset table, cycle seconds and swing tick offsets;
-- exact groove hit placements/counting anchors, Teental bols/markers/dayan-only khali;
-- accent specs changing multiple non-gain synthesis dimensions, letter codes and cell cycling;
-- deterministic density gating (0%/100%/thresholds), Flat and Apex articulation rules;
-- custom meter validation (partial pulses, non-whole ticks, step limit);
-- bundled sample manifest, WAV RIFF/WAVE headers, file count and size budget;
-- JSON round-trip, schema v2 export without a practice log, legacy v1 import with ignored log data, hostile/malformed input rejection and stored-state rejection;
-- SMF header/tempo/time-signature/markers/note parsing, swung ticks and accent/density-derived velocities.
+- structural invariants and the 24-PPQN table for all 28 built-in meters, including every reasonable Western time signature from 2/4 to 17/16;
+- exact kick, backbeat-snare and ghost-snare placement for all 34 grooves, group-start alignment for the odd-meter variants, open-hat choke safety and apex crash openings;
+- structural invariants for all curated polyrhythm ratios, incl. lcm/apex determinism and non-coprime cases;
+- 24-PPQN cycle seconds and swing tick offsets;
+- accent specs changing multiple synthesis dimensions (not gain alone), accent cycling, deterministic density gating, Flat and Apex-override rules;
+- custom meter editor parsing/validation (partial pulses, non-whole ticks, step limit);
+- bundled drum-kit manifest integrity, WAV RIFF/WAVE headers, file count and size budget, and a copy check that the shipped product stays Western and drum-focused;
+- JSON round-trip at schema v3, pristine-vs-edited detection, hostile/malformed/retired input rejection and stored-state rejection;
+- SMF header/tempo/time-signature/markers/note-on parsing across odd, compound and 16th-note meters, plus accent/density-derived velocities.
 
-Manual checklist in a production preview:
+Manual checklist for a local preview:
 
-1. Press Play (or Space outside a control) → “Audio ready”; drums and drone play; highlight and progress stay in sync; no console errors.
-2. Tap tempo four times, BPM ±, Pause/Resume/Stop, Space toggle, master volume.
-3. Switch presets/ratios/grooves while playing; adjust Density, Swing, Accent override, Drone sliders/root/toggle.
-4. Edit cells, clear with Shift-click/right-click/Delete, add a lane, reset groove, and check the Drone readout updates with BPM/meter/root changes.
-5. Open the Meter & group editor and apply `9/8`, pulse 8, subdivision 2, groups `6+6+6` → 18-step grid with `3+3+3` groups.
-6. Export JSON (schema v2, no log), export MIDI, import both a v2 file and a v1 legacy file.
-7. In the production build, wait for “Offline ready”, stop the preview server, reload → app, samples and saved studio state still work offline.
+1. Press Play once → status becomes “Audio ready”; kick/snare/hats play in time; step highlight and cycle progress stay in sync; console shows no errors. The drone is off until you enable it.
+2. Step through the time signature list (5/4, 7/8 variants, 9/8, 11/8, 13/8, 15/8, 15/16, 17/16) and each groove; check the counting line and grid grouping.
+3. Pause/Resume/Stop; tap tempo; switch meters and ratios while playing; drag Density and Swing; toggle accent modes; edit cells; add a tom/percussion lane; reset groove.
+4. Enable the optional drone → a root + fifth pad sounds; switch root notes; disable again.
+5. Build polyrhythms 3:4, 4:5 and 5:7 from the ratio controls; confirm kick/snare layers and apex cymbal.
+6. Edit a custom meter via the editor (`9/8` with pulse value 8, subdivision 2, groups `6+6+6`) → 18-step grid with groups `3+3+3`.
+7. Export JSON/MIDI; import the JSON; reload → state restores. In a production build, wait for “Offline ready”, disconnect the network/stop the server, reload → app, kit and settings still work.
 
 ## Browser notes
 
-- Requires a current browser with Web Audio, ES modules, WAV `decodeAudioData`, `StereoPannerNode` and service workers (Chrome, Edge, Firefox, Safari).
-- Audio starts only after a user gesture.
-- Timing relies on browser timer delivery for 25 ms wake-ups; the 100 ms lookahead absorbs normal jitter. Heavily throttled background tabs drop missed time instead of bursting when they resume.
+- Needs a modern browser with Web Audio, ES modules, `AudioContext.decodeAudioData` for WAV, `StereoPannerNode`, and `structuredClone`-free code (uses JSON cloning) — current Chrome, Edge, Firefox and Safari.
+- Audio starts only after a user gesture (browser autoplay policy).
+- Service-worker offline reload works in production builds over HTTPS or localhost; the Vite dev server intentionally does not register it.
+- Timing accuracy depends on browser timer delivery for wake-ups; the 100 ms lookahead absorbs normal 25 ms jitter. Foreground/visible playback is the target; when a tab is heavily throttled the scheduler drops missed time instead of bursting.

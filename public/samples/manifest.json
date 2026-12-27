@@ -1,190 +1,150 @@
 {
-  "version": "virtuosity-mmiron-cc0-v1",
-  "license": "CC0-1.0",
-  "variants": [
-    {
-      "id": "kick",
-      "label": "Kick",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/kick_v1_1.wav",
-        "samples/kit/kick_v1_2.wav",
-        "samples/kit/kick_v2_1.wav",
-        "samples/kit/kick_v2_2.wav",
-        "samples/kit/kick_v3_1.wav",
-        "samples/kit/kick_v3_2.wav"
-      ]
-    },
-    {
-      "id": "snareCenter",
-      "label": "Snare (center)",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/snareCenter_v1_1.wav",
-        "samples/kit/snareCenter_v1_2.wav",
-        "samples/kit/snareCenter_v2_1.wav",
-        "samples/kit/snareCenter_v2_2.wav",
-        "samples/kit/snareCenter_v3_1.wav",
-        "samples/kit/snareCenter_v3_2.wav"
-      ]
-    },
-    {
-      "id": "snareCross",
-      "label": "Cross-stick",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/snareCross_v1_1.wav",
-        "samples/kit/snareCross_v1_2.wav",
-        "samples/kit/snareCross_v2_1.wav",
-        "samples/kit/snareCross_v2_2.wav",
-        "samples/kit/snareCross_v3_1.wav",
-        "samples/kit/snareCross_v3_2.wav"
-      ]
-    },
-    {
-      "id": "hatClosed",
-      "label": "Closed hi-hat",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/hatClosed_v1_1.wav",
-        "samples/kit/hatClosed_v1_2.wav",
-        "samples/kit/hatClosed_v2_1.wav",
-        "samples/kit/hatClosed_v2_2.wav",
-        "samples/kit/hatClosed_v3_1.wav",
-        "samples/kit/hatClosed_v3_2.wav"
-      ]
-    },
-    {
-      "id": "hatOpen",
-      "label": "Open hi-hat",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/hatOpen_v1_1.wav",
-        "samples/kit/hatOpen_v1_2.wav",
-        "samples/kit/hatOpen_v2_1.wav",
-        "samples/kit/hatOpen_v2_2.wav"
-      ]
-    },
-    {
-      "id": "hatPedal",
-      "label": "Pedal hi-hat",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/hatPedal_v1_1.wav",
-        "samples/kit/hatPedal_v1_2.wav",
-        "samples/kit/hatPedal_v2_1.wav",
-        "samples/kit/hatPedal_v2_2.wav"
-      ]
-    },
-    {
-      "id": "crash",
-      "label": "Crash cymbal",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/crash_v1_1.wav",
-        "samples/kit/crash_v2_1.wav"
-      ]
-    },
-    {
-      "id": "rideBell",
-      "label": "Ride bell",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/rideBell_v1_1.wav",
-        "samples/kit/rideBell_v2_1.wav"
-      ]
-    },
-    {
-      "id": "highTom",
-      "label": "High tom",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/highTom_v1_1.wav",
-        "samples/kit/highTom_v1_2.wav",
-        "samples/kit/highTom_v2_1.wav",
-        "samples/kit/highTom_v2_2.wav"
-      ]
-    },
-    {
-      "id": "lowTom",
-      "label": "Low tom",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/lowTom_v1_1.wav",
-        "samples/kit/lowTom_v1_2.wav",
-        "samples/kit/lowTom_v2_1.wav",
-        "samples/kit/lowTom_v2_2.wav"
-      ]
-    },
-    {
-      "id": "shaker",
-      "label": "Shaker",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/shaker_v1_1.wav",
-        "samples/kit/shaker_v1_2.wav",
-        "samples/kit/shaker_v1_3.wav",
-        "samples/kit/shaker_v1_4.wav"
-      ]
-    },
-    {
-      "id": "cowbell",
-      "label": "Cowbell",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/cowbell_v1_1.wav",
-        "samples/kit/cowbell_v1_2.wav"
-      ]
-    },
-    {
-      "id": "claves",
-      "label": "Claves",
-      "family": "Virtuosity Drums",
-      "files": [
-        "samples/kit/claves_v1_1.wav",
-        "samples/kit/claves_v1_2.wav",
-        "samples/kit/claves_v1_3.wav"
-      ]
-    },
-    {
-      "id": "tablaGhe",
-      "label": "Bayan (Ge)",
-      "family": "mmiron tabla bols",
-      "files": [
-        "samples/tabla/tablaGhe_v1_1.wav",
-        "samples/tabla/tablaGhe_v1_2.wav",
-        "samples/tabla/tablaGhe_v1_3.wav"
-      ]
-    },
-    {
-      "id": "tablaTin",
-      "label": "Dayan (Tin / Tun)",
-      "family": "mmiron tabla bols",
-      "files": [
-        "samples/tabla/tablaTin_v1_1.wav",
-        "samples/tabla/tablaTin_v1_2.wav",
-        "samples/tabla/tablaTin_v1_3.wav"
-      ]
-    },
-    {
-      "id": "tablaNa",
-      "label": "Dayan (Na)",
-      "family": "mmiron tabla bols",
-      "files": [
-        "samples/tabla/tablaNa_v1_1.wav",
-        "samples/tabla/tablaNa_v1_2.wav",
-        "samples/tabla/tablaNa_v1_3.wav"
-      ]
-    },
-    {
-      "id": "tablaTa",
-      "label": "Dayan (Ta / Te)",
-      "family": "mmiron tabla bols",
-      "files": [
-        "samples/tabla/tablaTa_v1_1.wav",
-        "samples/tabla/tablaTa_v1_2.wav",
-        "samples/tabla/tablaTa_v1_3.wav"
-      ]
-    }
-  ]
+    "version":  "virtuosity-cc0-v2",
+    "license":  "CC0-1.0",
+    "variants":  [
+                     {
+                         "id":  "kick",
+                         "label":  "Kick",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/kick_v1_1.wav",
+                                       "samples/kit/kick_v1_2.wav",
+                                       "samples/kit/kick_v2_1.wav",
+                                       "samples/kit/kick_v2_2.wav",
+                                       "samples/kit/kick_v3_1.wav",
+                                       "samples/kit/kick_v3_2.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "snareCenter",
+                         "label":  "Snare (center)",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/snareCenter_v1_1.wav",
+                                       "samples/kit/snareCenter_v1_2.wav",
+                                       "samples/kit/snareCenter_v2_1.wav",
+                                       "samples/kit/snareCenter_v2_2.wav",
+                                       "samples/kit/snareCenter_v3_1.wav",
+                                       "samples/kit/snareCenter_v3_2.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "snareCross",
+                         "label":  "Cross-stick",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/snareCross_v1_1.wav",
+                                       "samples/kit/snareCross_v1_2.wav",
+                                       "samples/kit/snareCross_v2_1.wav",
+                                       "samples/kit/snareCross_v2_2.wav",
+                                       "samples/kit/snareCross_v3_1.wav",
+                                       "samples/kit/snareCross_v3_2.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "hatClosed",
+                         "label":  "Closed hi-hat",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/hatClosed_v1_1.wav",
+                                       "samples/kit/hatClosed_v1_2.wav",
+                                       "samples/kit/hatClosed_v2_1.wav",
+                                       "samples/kit/hatClosed_v2_2.wav",
+                                       "samples/kit/hatClosed_v3_1.wav",
+                                       "samples/kit/hatClosed_v3_2.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "hatOpen",
+                         "label":  "Open hi-hat",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/hatOpen_v1_1.wav",
+                                       "samples/kit/hatOpen_v1_2.wav",
+                                       "samples/kit/hatOpen_v2_1.wav",
+                                       "samples/kit/hatOpen_v2_2.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "hatPedal",
+                         "label":  "Pedal hi-hat",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/hatPedal_v1_1.wav",
+                                       "samples/kit/hatPedal_v1_2.wav",
+                                       "samples/kit/hatPedal_v2_1.wav",
+                                       "samples/kit/hatPedal_v2_2.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "crash",
+                         "label":  "Crash cymbal",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/crash_v1_1.wav",
+                                       "samples/kit/crash_v2_1.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "rideBell",
+                         "label":  "Ride bell",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/rideBell_v1_1.wav",
+                                       "samples/kit/rideBell_v2_1.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "highTom",
+                         "label":  "High tom",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/highTom_v1_1.wav",
+                                       "samples/kit/highTom_v1_2.wav",
+                                       "samples/kit/highTom_v2_1.wav",
+                                       "samples/kit/highTom_v2_2.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "lowTom",
+                         "label":  "Low tom",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/lowTom_v1_1.wav",
+                                       "samples/kit/lowTom_v1_2.wav",
+                                       "samples/kit/lowTom_v2_1.wav",
+                                       "samples/kit/lowTom_v2_2.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "shaker",
+                         "label":  "Shaker",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/shaker_v1_1.wav",
+                                       "samples/kit/shaker_v1_2.wav",
+                                       "samples/kit/shaker_v1_3.wav",
+                                       "samples/kit/shaker_v1_4.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "cowbell",
+                         "label":  "Cowbell",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/cowbell_v1_1.wav",
+                                       "samples/kit/cowbell_v1_2.wav"
+                                   ]
+                     },
+                     {
+                         "id":  "claves",
+                         "label":  "Claves",
+                         "family":  "Virtuosity Drums",
+                         "files":  [
+                                       "samples/kit/claves_v1_1.wav",
+                                       "samples/kit/claves_v1_2.wav",
+                                       "samples/kit/claves_v1_3.wav"
+                                   ]
+                     }
+                 ]
 }
