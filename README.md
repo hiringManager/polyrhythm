@@ -7,7 +7,7 @@ An offline-first, static drum studio for Western fusion and progressive rock. Th
 ```bash
 npm install
 npm run dev       # http://127.0.0.1:5173
-npm test          # 43 meter, groove, tempo, sample-kit, sheet-view, theme/stop/sizing, JSON, MIDI and copy checks
+npm test          # 45 meter, groove, tempo, sample-kit, sheet-view, theme/stop/sizing, JSON, MIDI and copy checks
 npm run build     # type-check + static build into dist/
 npm run preview   # serve the production build at http://127.0.0.1:4173
 ```
@@ -20,7 +20,7 @@ Open the page and press **Play**. The first gesture loads the local kit (70 smal
 - **No accent processing.** There are no pitch envelopes, filter sweeps, decay cuts or accent modes. A hit's authored velocity (0.05–1) selects the recorded velocity layer and applies a small 70–100% gain trim. Ghost notes are simply quieter layers; backbeats are louder layers.
 - **One global tempo.** BPM is a single studio setting, persisted and shared by every groove and meter. Switching groove, switching meter, building a polyrhythm or editing a pattern never changes it. Only the tempo controls (slider, number, −/+, Tap) change tempo, inside the single 40–220 range.
 - **Multi-bar phrases, not one-bar loops.** Almost every groove is a two-bar phrase with a real fill or variation in bar 2. 9/4 and 15/8 are long single-bar phrases with the fill written in.
-- **No automatic crash cymbal.** Grooves do not open with a ringing cymbal. Ride cymbal and hats carry the time; the crash sample exists for manual edits and in the MIDI map, but no built-in groove uses it.
+- **No automatic crash cymbal.** Grooves do not open with a ringing cymbal. Hi-hats carry the time with ride-bell accents that replace the closed hat on the accented step (never doubling it); the ride cymbal and crash samples exist for manual edits and MIDI export, but no built-in groove uses them.
 - **Polyrhythm is opt-in.** The Polyrhythm panel defaults to **No polyrhythm**. Building a ratio loads a polyrhythm etude (the 3:4 one is a two-bar phrase); choosing **No polyrhythm** returns to your last straight groove.
 - **Drums first, few controls.** Time signature & groove, Play and Tempo are the whole main screen. Pattern editing, the polyrhythm builder and the optional practice drone are collapsed panels.
 - **Dark by default.** The studio opens in a warm dark theme. A compact **Dark mode** toggle in the header switches to the light theme and remembers the choice (`polyrhythm.theme`, kept out of project JSON). The transport stays dark in both themes.
@@ -57,41 +57,41 @@ Every groove is validated for bar length, lane/voice matching, one hit per lane 
 
 | Groove | Meter | Bars | Character |
 |---|---|---:|---|
-| **4/4 Fusion Pocket** *(default)* | 4/4 | 2 | Syncopated kick 1, 2&, 3&; backbeat 2, 4; ghost snares; 8th hats with ghost 16ths; ride cymbal on 3. Bar 2 ends with a soft snare and high/low tom fill. |
-| **4/4 Prog Rock Drive** | 4/4 | 2 | 3+3+2 kick hemiola (1, 2&, 4); backbeat 2, 4; bar 2 pickup snares and snare–tom fill. |
-| **4/4 Prog Half-Time** | 4/4 | 2 | Kick 1, 2&, 3&; backbeat on beat 3; ghost snares; high/low tom pickups at the end of bar 2. |
-| **3/4 Prog Waltz Drive** | 3/4 | 2 | Kick 1, 3, 3&; backbeat 2; ghost snares; bar 2 leaves the last beat to a snare–tom fill. |
-| **2/4 Fusion Drive** | 2/4 | 2 | Kick 1, 1a, 2&; backbeat 2; ghost-snare pickups; low-tom push at the end of bar 2. |
-| **5/4 Prog Drive (3+2)** | 5/4 — 3+2 | 2 | Kick 1, 3, 4; snare 2, 5; open hat 4&; bar 2 adds an open hat on 3& and a 16th fill on beat 5. |
-| **5/4 Fusion Turnaround (2+3)** | 5/4 — 2+3 | 2 | Kick 1, 3, 4&; snare 2, 5; ghost snares; open hat 5&; bar 2 ends with a snare–tom fill. |
-| **6/4 Prog Gallop (3+3)** | 6/4 | 2 | Galloping kick 1, 3, 4, 6; snare 2, 5; ghost snares; bar 2 finishes with high toms, low toms and two snares. |
-| **7/4 Prog Drive (4+3)** | 7/4 | 2 | Kick 1, 3, 5, 6&; snare 2, 6; ghost snares; open hat 7&; bar 2 ends with a high/low tom fill. |
-| **9/4 Prog Cinematic (3+3+3)** | 9/4 | 1 | Slow three-arc phrase: kick 1, 3&, 4, 6&, 7, 9&; snare 2, 5, 8; ride on 4 and 7; open hat 9&. |
-| **5/8 Prog Rush (2+3)** | 5/8 | 2 | Kick 1, 3, 4a; snare 2, 4; ghost snare 5a; bar 2 ends with high and low tom pickups. |
-| **6/8 Prog Drive (3+3)** | 6/8 | 2 | Kick 1, 3, 4, 6; snare 4; ghost snares; open hat on 6; bar 2 tom turnaround. |
-| **7/8 Prog Drive (2+2+3)** | 7/8 — 2+2+3 | 2 | Kick 1, 4, 5; snare 3, 7; open hat 6; bar 2 shifts the kick to 5 and closes on a low tom. |
-| **7/8 Prog Limp (3+2+2)** | 7/8 — 3+2+2 | 2 | Kick 1, 4, 6; snare 3, 7; ghost snares; open hat 7; bar 2 drops the open hat and adds a low-tom pickup. |
-| **9/8 Prog Drive (3+3+3)** | 9/8 | 2 | Kick–snare in every 3-pulse group; ride on 4 and 7; open hat 9; bar 2 ends with a four-16th tom fill. |
-| **11/8 Prog Drive (3+3+3+2)** | 11/8 | 2 | Kick 1, 4, 7, 10; snare 3, 6, 9, 11; open hat 11; bar 2 finishes with a high/low tom fill. |
-| **12/8 Slow-Burn Prog (3+3+3+3)** | 12/8 | 2 | Slow four-beat triplet feel; kick 1, 6, 7, 12; snare 4, 10; open hat 12; bar 2 ends with a tom fill. |
-| **13/8 Prog Drive (3+3+3+4)** | 13/8 | 2 | Kick 1, 4, 7, 10, 13; snare 3, 6, 9, 12; open hat 13; bar 2 finishes with a six-cell tom and snare fill. |
-| **15/8 Prog Cascade (3+3+3+3+3)** | 15/8 | 1 | Five dotted-quarter beats: kick 1, 7, 10, 13; snare 4, 12; ride 7, 13; final two eighths are a tom fill. |
-| **5/16 Prog Burst (2+3)** | 5/16 | 2 | Kick 1, 3, 5; snare 4; ghost snare 2; bar 2 ends with a high tom. |
-| **7/16 Prog Riff (2+2+3)** | 7/16 | 2 | Kick 1, 3, 5; snare 7; ghost snare 4; bar 2 ends with a high tom. |
-| **9/16 Prog Odd (3+3+3)** | 9/16 | 2 | Kick–snare waves in three 3-step groups; bar 2 ends with high and low toms. |
-| **11/16 Prog Riff (3+3+3+2)** | 11/16 | 2 | Kick spine 1, 4, 7, 9, 10; snare 3, 6, 11; bar 2 closes with high toms and a low tom. |
-| **13/16 Prog Riff (3+3+3+4)** | 13/16 | 2 | Three quick waves lead into a four-16th group; bar 2 tom fill over the last three 16ths. |
-| **15/16 Prog Drive (4+4+4+3)** | 15/16 | 2 | Kick 1, 5, 9, 13, 15; snare 3, 11, 15; bar 2 tom fill over the final three 16ths. |
-| **17/16 Prog Riff (4+4+4+5)** | 17/16 | 2 | Kick 1, 5, 9, 13, 17; snare 3, 7, 11, 15; bar 2 closes with a tom fill over the five-16th group. |
-| **3:4 Polyrhythm Groove** | 3:4 polyrhythm | 2 | Kick on the 3-pulse layer, snare on the 4-pulse layer, ride cymbal on each bar’s step 1, tom turnaround in bar 2. |
+| **4/4 Fusion Pocket** *(default)* | 4/4 | 2 | Syncopated kick 1, 2&, 3&; backbeat 2, 4; ghost snares 2a, 3e, 4a; 8th hats with ghost 16ths; ride bell on 3. Bar 2 ends with a 4e soft snare and 4&/4a high/low tom fill. |
+| **4/4 Prog Rock Drive** | 4/4 | 2 | 3+3+2 kick hemiola (1, 2&, 4); backbeat 2, 4; 8th hats with ghost 16ths; ride bell on 3. Bar 2 has ghost-snare pickups 1e/1a and a 4e–4a snare–tom fill. |
+| **4/4 Prog Half-Time** | 4/4 | 2 | Kick 1, 2&, 3&; snare backbeat on beat 3; ghosts on 1a, 3a, 4a; ride bell on 3; bar 2 adds a 4e ghost and 4&/4a tom pickup. |
+| **3/4 Prog Waltz Drive** | 3/4 | 2 | Kick 1, 3, 3&; backbeat 2; ghosts 2a, 3a; ride bell on 2; bar 2 leaves beat 3 to a 3e ghost snare, 3& high tom, 3a low tom fill. |
+| **2/4 Fusion Drive** | 2/4 | 2 | Kick 1, 1a, 2&; backbeat 2; ghost snare 2a in bar 1 (2e in bar 2); ride bell on 1; bar 2 ends on a 2a low tom. |
+| **5/4 Prog Drive (3+2)** | 5/4 — 3+2 | 2 | 3-group kick–snare–kick, 2-group kick–snare; ride bell on pulse 4; bar 1 open hat 4&, bar 2 open hat 3&; bar 2 ends with a 5e soft snare and 5&/5a tom fill. |
+| **5/4 Fusion Turnaround (2+3)** | 5/4 — 2+3 | 2 | Kick 1, 3, 4&; snare 2, 5; ghosts 2a, 3a (and 5a in bar 1); ride bell on 3; open hat 5& in bar 1; bar 2 ends with a 5e–5a snare–tom fill. |
+| **6/4 Prog Gallop (3+3)** | 6/4 | 2 | Galloping kick 1, 3, 4, 6; snare 2, 5; ghosts 2a, 3a, 5a, 6a; ride bell on 4; bar 2 fills 5&–6a with high toms, low toms and two snares. |
+| **7/4 Prog Drive (4+3)** | 7/4 | 2 | Kick 1, 3, 5, 6&; snare 2, 6; ghosts 4a (and 7a in bar 1); ride bell on 5; bar 1 open hat 7&, bar 2 open hat on 7 then 7& high tom and 7a low tom. |
+| **9/4 Prog Cinematic (3+3+3)** | 9/4 | 1 | Three 3-beat arcs: kick on each arc's first and third beats (1, 3, 4, 6, 7, 9); snare 2, 5, 8; ghosts 3a, 6a; ride bells on 4 and 7; open hat 9&. |
+| **5/8 Prog Rush (2+3)** | 5/8 | 2 | Kick 1, 3, 4&; snare 2, 4; ghost snare 5&; ride bell on pulse 3; bar 2 ends with high tom on 5 and low tom on 5&. |
+| **6/8 Prog Drive (3+3)** | 6/8 | 2 | Kick 1, 3, 4, 6; snare 4 with ride bell; ghosts 2&, 5&, 6&; open hat on 6; bar 2 ends with high tom on 6 and low tom on 6&. |
+| **7/8 Prog Drive (2+2+3)** | 7/8 — 2+2+3 | 2 | Kick 1, 4, 5; snare 3, 7; ride bell on 5; open hat 6; bar 2 adds a kick on 3&, ghosts 2&/5& and closes with a low tom on 7&. |
+| **7/8 Prog Limp (3+2+2)** | 7/8 — 3+2+2 | 2 | Kick 1, 4, 6; snare 3, 7; ghosts 2&, 5&, 7&; ride bell on 4; open hat 7; bar 2 drops the open hat and adds a low tom on 7&. |
+| **9/8 Prog Drive (3+3+3)** | 9/8 | 2 | Kick–snare in every 3-pulse group with ride bells on pulses 4 and 7; bar 1 adds a kick on 8 and an open hat on 9; bar 2 ends with a high/high/low/low tom fill over pulses 8–9. |
+| **11/8 Prog Drive (3+3+3+2)** | 11/8 | 2 | Kick 1, 4, 7, 10; snare 3, 6, 9, 11; ride bells outline the 3-pulse group starts; open hat 11; bar 2 ends with a high/high/low/low tom fill over pulses 10–11. |
+| **12/8 Slow-Burn Prog (3+3+3+3)** | 12/8 | 2 | Slow four-dotted-quarter feel; kick 1, 6, 7, 12; snare 4, 10; ghosts 4&, 8&, 12&; ride bell on 7; open hat 12; bar 2 ends with a 16th-note tom fill across pulses 11–12. |
+| **13/8 Prog Drive (3+3+3+4)** | 13/8 | 2 | Kick 1, 4, 7, 10, 13; snare 3, 6, 9, 12; ride bells on 4, 7, 10; open hat 13; bar 2 finishes with a six-cell fill: high/high toms, low/low toms, snare pair. |
+| **15/8 Prog Cascade (3+3+3+3+3)** | 15/8 | 1 | Five dotted-quarter beats: kick on beats 1, 3, 4, 5 (pulses 1, 7, 10, 13); snare backbeats on beats 2 and 4 (pulses 4, 10); ride bells on beats 3 and 5; final two eighths are a high/low tom fill. |
+| **5/16 Prog Burst (2+3)** | 5/16 | 2 | Kick 1, 3, 5; snare 4; ghost snare 2; hats 1, 3 with ghost on 2; bar 2 drops the 5 kick for a high tom. |
+| **7/16 Prog Riff (2+2+3)** | 7/16 | 2 | Kick 1, 3, 5; snare 7; ghost snare 4; hats 1, 3, 5 with ghost 16ths; bar 2 swaps 16th 6 to a high tom. |
+| **9/16 Prog Odd (3+3+3)** | 9/16 | 2 | Each 3-group runs kick–ghost snare–snare; bar 2 hands 16ths 8 and 9 to high and low toms. |
+| **11/16 Prog Riff (3+3+3+2)** | 11/16 | 2 | Kick spine 1, 4, 7, 9, 10; snare 3, 6, 11; ghosts 5, 8; bar 2 closes with high/high/low toms on 9–11. |
+| **13/16 Prog Riff (3+3+3+4)** | 13/16 | 2 | Three quick kick–snare waves plus a 10–13 four-16th group (kick 10, ghost 11, snare 12, kick 13); bar 2 turns 16ths 11–13 into a high/high/low tom fill. |
+| **15/16 Prog Drive (4+4+4+3)** | 15/16 | 2 | Kick 1, 5, 9, 13, 15; snare 3, 11, 15; ghost snare 7; 8th hats with ghost 16ths; bar 2 ends with high/high/low toms on 13–15. |
+| **17/16 Prog Riff (4+4+4+5)** | 17/16 | 2 | Kick 1, 5, 9, 13, 17; snare 3, 7, 11, 15; ghost snare 16; 8th hats with ghost 16ths; bar 2 closes with a three-16th tom fill on 15–17. |
+| **3:4 Polyrhythm Groove** | 3:4 polyrhythm | 2 | Kick on the 3-pulse layer (1, 2, 3), snare on the 4-pulse layer (1a, 2&, 3e), ride bell on the downbeat; bar 2 adds high tom 3& and low tom 3a. |
 
-Every groove shows its **Counting** line and grouping in the app.
+Every groove shows its **Counting** line and grouping in the app. Counting uses standard 16th-note syllables (`e`, `&`, `a`) for quarter-note meters, pulse numbers with `&` for the second 16th of an eighth-note pulse in X/8 meters, and straight 16th numbers in the X/16 riff meters.
 
 ## Polyrhythm panel
 
 - Default: **No polyrhythm** (Build disabled; straight meters only).
 - Curated ratios or custom `A:B` with whole `2 ≤ A,B ≤ 8` and `lcm(A,B) ≤ 30`; press **Build** to load.
-- Generated meters use `lcm(A,B)` steps per bar; kick plays the A-layer, snare answers on the B-layer where it does not coincide, ride bell marks each coincidence, hats and ghost hats fill the grid.
+- Generated meters use `lcm(A,B)` steps per bar; kick plays the A-layer, snare answers on the B-layer where it does not coincide, the ride bell replaces the closed hat on each coincidence, and ghost hats fill the gaps.
 - Choosing `3:4` and pressing Build loads the hand-authored two-bar 3:4 phrase.
 - Choosing **No polyrhythm** while a polyrhythm is active returns to your last straight meter and groove. Tempo is untouched throughout.
 
@@ -128,7 +128,7 @@ The kit is **AVL Drumkits “Red Zeppelin”** (5-piece) by **Glen MacArthur**, 
 - Sequencer columns size to the available width (up to 54 px) with a **24 px minimum**; longer phrases keep 24 px columns and scroll horizontally instead of squeezing step numbers into one another. Column sizing re-fits automatically when the window or panel resizes and when switching back from Sheet view. Step numbers use tabular figures and clip inside their column as a safeguard.
 - **Reset groove** restores the authored built-in pattern (or regenerates the polyrhythm / starter groove).
 - The **Time signature & groove** menu lists all built-in phrases grouped by family (Common time, Odd & compound, 16th-note riffs); edited built-ins are marked `· edited`, and custom meters or edited polyrhythms appear under **Current**.
-- The **Edit pattern** panel adds a missing lane or rebuilds a custom meter.
+- The **Edit pattern** panel adds a missing lane or rebuilds a custom meter. The one-bar starter groove for a custom meter puts kick on group starts, snare on each group's second pulse (or a 2-and-4 backbeat when groups are one pulse long, so a custom 4/4 still gets a kick–snare backbeat), hats on pulse cells and ghost 16ths between.
 
 ## Sheet view (test feature)
 
@@ -165,7 +165,7 @@ public/samples/kit/*.wav   70 trimmed AVL Red Zeppelin samples (CC-BY-SA 3.0 der
 public/samples/manifest.json   Runtime-readable sample manifest with attribution
 public/icon.svg, icon-*.png, manifest.webmanifest   local PWA assets
 scripts/prepare_samples.py Reproducible download/trim/manifest generator for the kit
-tests/studio.test.ts       43 Vitest checks
+tests/studio.test.ts       45 Vitest checks
 .github/workflows/deploy.yml   build, test, deploy dist/ to GitHub Pages
 README.md, THIRD_PARTY_NOTICES.md
 ```
@@ -195,12 +195,13 @@ The script downloads the 70 source FLACs, writes the trimmed WAVs to `public/sam
 
 ## Verification
 
-`npm test` covers 43 checks:
+`npm test` covers 45 checks:
 
 - structural validity, the full 25-meter table, signature coverage (2/4 through 17/16), grouping variants and 24-PPQN timing for one- and two-bar phrases;
 - global tempo regulation (clamping, rounding, no per-groove tempo fields, default 100 BPM);
 - all curated polyrhythm ratios, non-coprime cases, built-in 3:4 metadata and rejection of invalid ratios;
 - all 27 grooves: validation, natural dynamics, no crash voice in built-ins, bar-to-bar variation and tom fills on every multi-bar phrase, pinned flagship/odd-meter/16th-note anchors, and immutable authoring copies;
+- standard-pattern hygiene: ride-bell accents never double a hi-hat, no tom or fill collides with a hi-hat, generated polyrhythm etudes skip the closed hat at apex ride bells, every built-in cymbal hit is a ride bell (no random ride-bow stabs over hats), and single-pulse custom meters get a 2-and-4 snare backbeat in the starter groove;
 - custom meter editor parsing, rejections and one-bar starter groove generation;
 - the sampled kit: 14 voices with matching lanes and metadata, five recorded layers per voice, velocity-layer mapping and gain trim, all 70 WAVs present with RIFF/WAVE headers, footprint budget (5–7 MB), attribution metadata in the public manifest and no retired sample folders;
 - JSON round-trip at schema v4 (including `sampleKitVersion`), pristine detection, retired schema rejection, malformed/hostile input rejection and stored-state rejection;
@@ -213,14 +214,15 @@ Manual checklist:
 
 1. Press Play → the status shows “Loading drum kit n / 70”, then “Audio ready”; the 4/4 Fusion Pocket plays a tight two-bar acoustic phrase with a snare–tom fill in bar 2. Pause/Resume/Stop and Space work.
 2. Drag the tempo slider or use Tap / − / + → tempo stays inside 40–220. Switch through every time signature and groove while playing → BPM never changes.
-3. Confirm the default groove has no opening cymbal and no pitch/filter “accent” effects; ghost notes are just quieter layers.
-4. Polyrhythm panel starts at **No polyrhythm** with Build disabled. Pick `4:5` and Build → 20-step etude; pick **No polyrhythm** → previous straight groove returns at the same BPM. `3:4` loads the two-bar phrase.
-5. Click grid cells to add/remove hits; Reset groove restores the authoring; Edit pattern can add a tom or percussion lane and rebuild a custom meter without changing tempo.
-6. Click **Sheet test** in the pattern toolbar → the staff-notation sheet replaces the grid; notes, beams, rests, grouping brackets, legend and tempo match the phrase. While playing, the highlighted sheet column follows the counter. Pick another meter/groove, tweak the tempo or edit hits, then return to **Sequencer** → the grid still works as before.
-7. Export JSON/MIDI and import the JSON; reload → state restores. In a production build, wait for **Offline ready**, go offline and reload → the app and kit still work.
-8. Toggle the optional drone in its panel → root/fifth pad plays (even while stopped); press **Stop** → the drone is silenced and the switch/badge flip to Off.
-9. Play a phrase while the window is partly covered or in the background → audio keeps time and the position counter/playhead keep advancing (no freeze at bar or phrase ends).
-10. First load is dark; the header **Dark mode** toggle switches to light and back, and the choice survives a reload. In Sequencer view, step numbers have clear space at desktop widths (4/4 → 30 px columns, 5/4 → 24 px, 17/16 → 28 px) and long phrases scroll horizontally instead of colliding.
+3. Confirm the default groove has no opening cymbal and no pitch/filter “accent” effects; ghost notes are just quieter layers. Ride bells replace the closed hat on beat 3 (no doubled cymbal+hat), and tom fills never share a step with a hi-hat.
+4. Check a few counting lines against the sheet view: 9/4 kick 1, 3, 4, 6, 7, 9; 15/8 snare backbeats on pulses 4 and 10; 3:4 polyrhythm snare on 1a, 2&, 3e with the bell on 1; 7/8 bar 2 kick 1, 3&, 5. X/8 counts use pulse numbers with `&` for the second 16th of a pulse.
+5. Polyrhythm panel starts at **No polyrhythm** with Build disabled. Pick `4:5` and Build → 20-step etude; pick **No polyrhythm** → previous straight groove returns at the same BPM. `3:4` loads the two-bar phrase.
+6. Click grid cells to add/remove hits; Reset groove restores the authoring; Edit pattern can add a tom or percussion lane and rebuild a custom meter without changing tempo.
+7. Click **Sheet test** in the pattern toolbar → the staff-notation sheet replaces the grid; notes, beams, rests, grouping brackets, legend and tempo match the phrase. While playing, the highlighted sheet column follows the counter. Pick another meter/groove, tweak the tempo or edit hits, then return to **Sequencer** → the grid still works as before.
+8. Export JSON/MIDI and import the JSON; reload → state restores. In a production build, wait for **Offline ready**, go offline and reload → the app and kit still work.
+9. Toggle the optional drone in its panel → root/fifth pad plays (even while stopped); press **Stop** → the drone is silenced and the switch/badge flip to Off.
+10. Play a phrase while the window is partly covered or in the background → audio keeps time and the position counter/playhead keep advancing (no freeze at bar or phrase ends).
+11. First load is dark; the header **Dark mode** toggle switches to light and back, and the choice survives a reload. In Sequencer view, step numbers have clear space at desktop widths (4/4 → 30 px columns, 5/4 → 24 px, 17/16 → 28 px) and long phrases scroll horizontally instead of colliding.
 
 ## Browser notes
 

@@ -376,6 +376,37 @@ describe('groove library: multi-bar fusion & prog phrases', () => {
     }
   });
 
+  it('keeps accents standard: ride bell replaces the hat, and no tom fill collides with a hi-hat', () => {
+    for (const groove of BUILTIN_GROOVES) {
+      for (const [stepIndex, hits] of groove.hitsByStep.entries()) {
+        const lanes = new Set(hits.map((hit) => hit.lane));
+        expect(lanes.has('cymbal') && lanes.has('hat'), `${groove.id} step ${stepIndex + 1}: cymbal doubles hi-hat`).toBe(false);
+        expect(lanes.has('toms') && lanes.has('hat'), `${groove.id} step ${stepIndex + 1}: tom collides with hi-hat`).toBe(false);
+        for (const hit of hits) {
+          if (hit.lane === 'cymbal') expect(hit.voice, `${groove.id} step ${stepIndex + 1}`).toBe('rideBell');
+        }
+      }
+    }
+    // Generated polyrhythm etudes also skip the closed hat where the apex ride bell lands.
+    const polyMeter = makePolyrhythmMeter(4, 6);
+    const polyGroove = makePolyrhythmGroove(polyMeter);
+    expect(stepsWithVoice(polyGroove, 'rideBell')).toEqual(polyMeter.polyrhythm!.apexSteps);
+    for (const [stepIndex, hits] of polyGroove.hitsByStep.entries()) {
+      const lanes = new Set(hits.map((hit) => hit.lane));
+      expect(lanes.has('cymbal') && lanes.has('hat'), `poly step ${stepIndex + 1}`).toBe(false);
+    }
+  });
+
+  it('gives single-pulse custom meters a standard backbeat in the starter groove', () => {
+    const result = parseMeterDraft({ name: 'Custom 4/4', beatUnit: 4, subdivision: 4, groupsText: '4+4+4+4' });
+    expect(result.errors).toEqual([]);
+    const starter = createBasicGroove(result.meter!);
+    expect(validateGroove(starter, result.meter!)).toEqual([]);
+    expect(stepsWithLane(starter, 'kick')).toEqual([0, 4, 8, 12]);
+    expect(stepsWithLane(starter, 'snare')).toEqual([4, 12]);
+    expect(stepsWithLane(starter, 'hat')).toHaveLength(16);
+  });
+
   it('makes every multi-bar phrase a real variation, not a copied bar', () => {
     for (const groove of BUILTIN_GROOVES.filter((item) => item.bars > 1)) {
       const barLen = getBuiltinMeter(groove.meterId)!.stepsPerCycle;
@@ -475,9 +506,15 @@ describe('groove library: multi-bar fusion & prog phrases', () => {
     const fifteen = getBuiltinGroove('prog-158-cascade')!;
     expect(fifteen.bars).toBe(1);
     expect(stepsWithLane(fifteen, 'kick')).toEqual([0, 12, 18, 24]);
-    expect(backbeats(fifteen).slice(0, 2)).toEqual([6, 22]);
+    // Snare backbeats on beats 2 and 4 (pulses 4 and 10), not anticipated on the last eighth of beat 4.
+    expect(backbeats(fifteen).slice(0, 2)).toEqual([6, 18]);
     expect(stepsWithVoice(fifteen, 'highTom')).toEqual([26, 27]);
     expect(stepsWithVoice(fifteen, 'lowTom')).toEqual([28, 29]);
+    // 9/4 cinematic: kick on 1, 3, 4, 6, 7, 9 (arc beats 1 and 3), bells on 4 and 7.
+    const nineFour = getBuiltinGroove('prog-94-cinematic')!;
+    expect(stepsWithLane(nineFour, 'kick')).toEqual([0, 8, 12, 20, 24, 32]);
+    expect(backbeats(nineFour)).toEqual([4, 16, 28]);
+    expect(stepsWithLane(nineFour, 'cymbal')).toEqual([12, 24]);
   });
 
   it('pins 16th-note riff meters with two-bar lengths and tom turnarounds', () => {
@@ -513,7 +550,7 @@ describe('groove library: multi-bar fusion & prog phrases', () => {
     expect(stepsWithLane(groove, 'kick')).toEqual([0, 4, 8, 12, 16, 20]);
     expect(stepsWithLane(groove, 'snare')).toEqual([3, 6, 9, 15, 18, 21]);
     expect(stepsWithLane(groove, 'cymbal')).toEqual([0, 12]);
-    expect(hitsAt(groove, 0, 'cymbal')[0].voice).toBe('ride');
+    expect(hitsAt(groove, 0, 'cymbal')[0].voice).toBe('rideBell');
     expect(stepsWithVoice(groove, 'highTom')).toEqual([22]);
     expect(stepsWithVoice(groove, 'lowTom')).toEqual([23]);
     expect(validateGroove(groove, meter)).toEqual([]);
@@ -885,7 +922,8 @@ describe('Standard MIDI File export (24 PPQN)', () => {
     expect(at100.timeSignature).toEqual([3, 2, 24, 8]);
     expect(at100.noteOns.filter((event) => event.note === 36).map((event) => event.tick)).toEqual([0, 24, 48, 72, 96, 120]);
     expect(at100.noteOns.filter((event) => event.note === 38).map((event) => event.tick)).toEqual([18, 36, 54, 90, 108, 126]);
-    expect(at100.noteOns.filter((event) => event.note === 51).map((event) => event.tick)).toEqual([0, 72]);
+    // The built-in 3:4 groove marks its downbeats with the ride bell (GM 53), not the ride bow (GM 51).
+    expect(at100.noteOns.filter((event) => event.note === 53).map((event) => event.tick)).toEqual([0, 72]);
     expect(at100.noteOns.filter((event) => event.note === 50).map((event) => event.tick)).toEqual([132]);
     expect(at100.noteOns.filter((event) => event.note === 45).map((event) => event.tick)).toEqual([138]);
   });
@@ -893,15 +931,19 @@ describe('Standard MIDI File export (24 PPQN)', () => {
   it('applies voice-specific MIDI note lengths and the ride/ride-bell/percussion note map', () => {
     const meter = getBuiltinMeter('meter-54')!;
     const groove = cloneGroove(getBuiltinGroove('prog-54-drive-32')!);
-    // Add a manual crash on the empty cymbal slot at step 1 of bar 1 (tick 0).
+    // Add a manual crash at step 1 (tick 0) and a manual ride-bow ping at step 9 (tick 48).
     groove.hitsByStep[0].push({ lane: 'cymbal', voice: 'crash', velocity: 0.6 });
-    groove.hitsByStep[0].sort((a, b) => LANE_IDS.indexOf(a.lane) - LANE_IDS.indexOf(b.lane));
+    groove.hitsByStep[8].push({ lane: 'cymbal', voice: 'ride', velocity: 0.6 });
+    for (const step of [0, 8]) groove.hitsByStep[step].sort((a, b) => LANE_IDS.indexOf(a.lane) - LANE_IDS.indexOf(b.lane));
     const parsed = parseTrack(buildMidiFile(meter, groove, { bpm: 100 }));
-    // Crash at tick 0 lasts 3 steps → off at tick 18; ride cymbal (step 12, tick 72) lasts one step → off at 78.
+    // Crash at tick 0 lasts 3 steps → off at 18; manual ride bow at tick 48 lasts 1 step → off at 54;
+    // the built-in ride bell (step 12, tick 72) lasts 2 steps → off at 84.
     expect(parsed.noteOns.some((event) => event.note === 49 && event.tick === 0)).toBe(true);
     expect(parsed.noteOffs.some((event) => event.note === 49 && event.tick === 18)).toBe(true);
-    expect(parsed.noteOns.some((event) => event.note === 51 && event.tick === 72)).toBe(true);
-    expect(parsed.noteOffs.some((event) => event.note === 51 && event.tick === 78)).toBe(true);
+    expect(parsed.noteOns.some((event) => event.note === 51 && event.tick === 48)).toBe(true);
+    expect(parsed.noteOffs.some((event) => event.note === 51 && event.tick === 54)).toBe(true);
+    expect(parsed.noteOns.some((event) => event.note === 53 && event.tick === 72)).toBe(true);
+    expect(parsed.noteOffs.some((event) => event.note === 53 && event.tick === 84)).toBe(true);
     // Kick at step 0 lasts one step → off at tick 6.
     expect(parsed.noteOffs.some((event) => event.note === 36 && event.tick === 6)).toBe(true);
     // Open hat at step 14 (tick 84) lasts two steps → off at tick 96.
@@ -1003,7 +1045,7 @@ describe('sheet view (test feature)', () => {
     expect(html).toContain('Drum sheet · test feature · read-only');
     expect(html).toContain('4/4 Fusion Pocket');
     expect(html).toContain('class="sheet-legend"');
-    for (const label of ['Kick', 'Snare', 'Closed hi-hat', 'High tom', 'Low tom', 'Ride cymbal']) {
+    for (const label of ['Kick', 'Snare', 'Closed hi-hat', 'High tom', 'Low tom', 'Ride bell']) {
       expect(html, label).toContain(label);
     }
   });
