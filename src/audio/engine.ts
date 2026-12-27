@@ -25,7 +25,7 @@ import {
   secondsPerTick,
   stepTicks,
 } from './presets';
-import { DEFAULT_KIT_ID, SAMPLE_KITS, SAMPLE_VARIANTS } from './sampleManifest';
+import { SAMPLE_VARIANTS } from './sampleManifest';
 
 export interface EngineCallbacks {
   onStatus?: (status: EngineStatus, detail?: string) => void;
@@ -117,9 +117,8 @@ export class JamEngine {
 
   private buffers = new Map<string, AudioBuffer>();
   private kitPromise: Promise<void> | null = null;
-  private kitPromises = new Map<string, Promise<void>>();
-  private loadedKits = new Set<string>();
   private kitLoaded = false;
+  private kitLoadedCount = 0;
 
   private pattern: EnginePattern;
   private droneSettings: DroneSettings;
@@ -204,9 +203,8 @@ export class JamEngine {
     return this.ctx?.state ?? 'suspended';
   }
 
-  /** Apply the current studio state. Cheap fields (hits, mode, density, BPM, kit) take effect live. */
+  /** Apply the current studio state. Cheap fields (hits, mode, density, BPM) take effect live. */
   setPattern(pattern: EnginePattern): void {
-    const previousKit = this.pattern.kitId;
     const nextKey = this.makeStructureKey(pattern.meter);
     const structureChanged = nextKey !== this.structureKey;
     this.structureKey = nextKey;
@@ -215,25 +213,7 @@ export class JamEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.masterGain.gain.setTargetAtTime(clamp(pattern.masterVolume, 0, 1), now, 0.025);
-    this.applyKitSettings();
     this.applyDroneSettings();
-
-    if (pattern.kitId !== previousKit) {
-      const kitId = this.activeKitId();
-      if (!this.loadedKits.has(kitId)) {
-        // A kit that was not preloaded yet: fetch it now, then return the status to ready.
-        if (this.statusValue === 'ready' || this.statusValue === 'suspended') this.setStatus('loading', 'Loading drum kit…');
-        void this.ensureKit(kitId, true)
-          .then(() => {
-            if (this.ctx && this.statusValue === 'loading') {
-              this.setStatus(this.ctx.state === 'running' ? 'ready' : 'suspended');
-            }
-          })
-          .catch((error: unknown) => {
-            this.setStatus('error', error instanceof Error ? error.message : String(error));
-          });
-      }
-    }
 
     if (structureChanged) {
       if (this.stateValue === 'playing') {
@@ -337,7 +317,6 @@ export class JamEngine {
       await this.ctx.resume().catch(() => undefined);
     }
     await this.loadSamples();
-    this.applyKitSettings(true);
     this.applyDroneSettings(true);
     this.ensureTimer();
     if (this.ctx.state === 'running') this.setStatus('ready');
@@ -365,14 +344,14 @@ export class JamEngine {
     this.masterGain.gain.value = clamp(this.pattern.masterVolume, 0, 1);
     this.masterSum.connect(masterHighpass).connect(this.compressor).connect(this.masterGain).connect(ctx.destination);
 
-    // Drum bus with a short, tone-shaped room reverb send whose level is kit-specific.
+    // Drum bus with a short, tone-shaped generated room reverb send.
     this.drumBus = ctx.createGain();
     this.drumBus.gain.value = 1.0;
     this.drumBus.connect(this.masterSum);
     this.convolver = ctx.createConvolver();
     this.convolver.buffer = this.createRoomImpulse(ctx, 0.95, 3.4);
     this.reverbSend = ctx.createGain();
-    this.reverbSend.gain.value = 0;
+    this.reverbSend.gain.value = 0.09;
     const reverbHighpass = ctx.createBiquadFilter();
     reverbHighpass.type = 'highpass';
     reverbHighpass.frequency.value = 200;
@@ -387,7 +366,6 @@ export class JamEngine {
       .connect(this.convolver)
       .connect(reverbLowpass)
       .connect(this.masterSum);
-    this.applyKitSettings(true);
 
     this.droneNodes = this.createDroneGraph(ctx, now);
     ctx.onstatechange = () => {
@@ -546,61 +524,24 @@ export class JamEngine {
 
   /* ----------------------------- sample loading ----------------------------- */
 
-  private activeKitId(): string {
-    return SAMPLE_KITS[this.pattern.kitId] ? this.pattern.kitId : DEFAULT_KIT_ID;
-  }
-
-  /** Every WAV file a kit needs (shared percussion files are fetched once). */
-  private kitFiles(kitId: string): string[] {
-    const kit = SAMPLE_KITS[kitId] ?? SAMPLE_KITS[DEFAULT_KIT_ID];
-    const files = new Set<string>();
-    for (const variantId of Object.values(kit.samples)) {
-      const variant = SAMPLE_VARIANTS[variantId];
-      if (!variant) continue;
-      for (const layer of variant.layers) {
-        for (const entry of layer) files.add(entry.file);
-      }
-    }
-    return Array.from(files);
-  }
-
   private async loadSamples(): Promise<void> {
     if (this.kitLoaded || !this.ctx) return;
     if (this.kitPromise) return this.kitPromise;
-    this.kitPromise = (async () => {
-      await this.ensureKit(this.activeKitId(), true);
-      this.kitLoaded = true;
-      // Fetch and decode the other kits quietly in the background so switching is instant.
-      void this.preloadOtherKits();
-    })().catch((error: unknown) => {
-      // Allow a later user gesture to retry loading instead of caching the rejection forever.
-      this.kitPromise = null;
-      throw error;
-    });
-    return this.kitPromise;
-  }
-
-  private ensureKit(kitId: string, announce: boolean): Promise<void> {
-    if (this.loadedKits.has(kitId)) return Promise.resolve();
-    const existing = this.kitPromises.get(kitId);
-    if (existing) return existing;
     const ctx = this.ctx;
-    if (!ctx) return Promise.reject(new Error('Audio context is not ready.'));
-    const files = this.kitFiles(kitId).filter((file) => !this.buffers.has(file));
-    const total = files.length;
-    const promise = (async () => {
-      if (total === 0) {
-        this.loadedKits.add(kitId);
-        return;
-      }
+    const files = Array.from(
+      new Set(
+        Object.values(SAMPLE_VARIANTS).flatMap((variant) =>
+          variant.layers.flatMap((layer) => layer.map((entry) => entry.file)),
+        ),
+      ),
+    );
+    this.kitLoadedCount = 0;
+    this.callbacks.onKitProgress?.(0, files.length);
+    this.setStatus('loading', `Loading kit 0 / ${files.length}`);
+    this.kitPromise = (async () => {
       let cursor = 0;
-      let done = 0;
-      if (announce) {
-        this.callbacks.onKitProgress?.(0, total);
-        this.setStatus('loading', `Loading drum kit 0 / ${total}`);
-      }
       const worker = async (): Promise<void> => {
-        while (cursor < total) {
+        while (cursor < files.length) {
           const index = cursor;
           cursor += 1;
           const file = files[index];
@@ -610,42 +551,22 @@ export class JamEngine {
           const data = await response.arrayBuffer();
           const decoded = await this.decodeAudioData(ctx, data);
           this.buffers.set(file, decoded);
-          done += 1;
-          if (announce) {
-            this.callbacks.onKitProgress?.(done, total);
-            this.setStatus('loading', `Loading drum kit ${done} / ${total}`);
-          }
+          this.kitLoadedCount += 1;
+          this.callbacks.onKitProgress?.(this.kitLoadedCount, files.length);
+          this.setStatus('loading', `Loading kit ${this.kitLoadedCount} / ${files.length}`);
         }
       };
-      await Promise.all(Array.from({ length: Math.min(6, total) }, () => worker()));
-      this.loadedKits.add(kitId);
+      const workerCount = Math.min(6, files.length);
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+      this.kitLoaded = true;
+      const uniqueBuffers = new Map(this.buffers).size;
+      if (uniqueBuffers === 0) throw new Error('The sample kit is empty.');
     })().catch((error: unknown) => {
-      this.kitPromises.delete(kitId);
+      // Allow a later user gesture to retry loading instead of caching the rejection forever.
+      this.kitPromise = null;
       throw error;
     });
-    this.kitPromises.set(kitId, promise);
-    return promise;
-  }
-
-  private async preloadOtherKits(): Promise<void> {
-    const active = this.activeKitId();
-    const order = [active, ...Object.keys(SAMPLE_KITS).filter((id) => id !== active)];
-    for (const kitId of order) {
-      if (this.loadedKits.has(kitId)) continue;
-      try {
-        await this.ensureKit(kitId, false);
-      } catch {
-        // A kit that failed to preload is retried on demand when it is selected.
-      }
-    }
-  }
-
-  private applyKitSettings(immediate = false): void {
-    if (!this.ctx || !this.reverbSend) return;
-    const kit = SAMPLE_KITS[this.activeKitId()] ?? SAMPLE_KITS[DEFAULT_KIT_ID];
-    const level = clamp(kit.reverbSend, 0, 0.4);
-    if (immediate) this.reverbSend.gain.setValueAtTime(level, this.ctx.currentTime);
-    else this.reverbSend.gain.setTargetAtTime(level, this.ctx.currentTime, 0.08);
+    return this.kitPromise;
   }
 
   private decodeAudioData(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
@@ -771,9 +692,7 @@ export class JamEngine {
   private triggerSample(hit: ResolvedHit, when: number): void {
     const ctx = this.ctx;
     if (!ctx) return;
-    const kit = SAMPLE_KITS[this.activeKitId()] ?? SAMPLE_KITS[DEFAULT_KIT_ID];
-    const sampleVariantId = kit.samples[hit.variant] ?? SAMPLE_KITS[DEFAULT_KIT_ID].samples[hit.variant];
-    const variant = SAMPLE_VARIANTS[sampleVariantId];
+    const variant = SAMPLE_VARIANTS[hit.variant];
     if (!variant) return;
     const spec = ARTICULATIONS[hit.articulation];
     if (!spec) return;
@@ -786,18 +705,7 @@ export class JamEngine {
     const rr = this.rrCounters.get(counterKey) ?? 0;
     this.rrCounters.set(counterKey, rr + 1);
     const chosen = layer[rr % layer.length];
-    let buffer = this.buffers.get(chosen.file);
-    if (!buffer) {
-      // If the selected kit is still loading, keep time with the default kit's voice.
-      const fallbackId = SAMPLE_KITS[DEFAULT_KIT_ID].samples[hit.variant];
-      const fallbackVariant = fallbackId ? SAMPLE_VARIANTS[fallbackId] : undefined;
-      if (fallbackVariant) {
-        const fallbackLayer =
-          fallbackVariant.layers[Math.min(fallbackVariant.layers.length - 1, layerIndex)] ?? fallbackVariant.layers[0];
-        const fallbackChosen = fallbackLayer?.[rr % Math.max(1, fallbackLayer.length)];
-        if (fallbackChosen) buffer = this.buffers.get(fallbackChosen.file);
-      }
-    }
+    const buffer = this.buffers.get(chosen.file);
     if (!buffer) return;
 
     // Hi-hat choke: any hat stroke closes a ringing open hat at the new stroke's start time.
@@ -837,7 +745,13 @@ export class JamEngine {
 
     const peakGain = Math.max(0.0003, variant.gain * spec.gain);
     const naturalDuration = buffer.duration / Math.max(0.25, rate);
-    const scale = clamp(spec.decayScale, 0.1, 1.25);
+    const baseScale = clamp(spec.decayScale, 0.1, 1.25);
+    // The choked crash accent reuses the crash recording but is cut to a short,
+    // fast-fading stab so it marks beat 1 without ringing through the bar.
+    const chokeScale = variant.chokeSeconds
+      ? variant.chokeSeconds * Math.max(0.25, rate) / Math.max(0.05, buffer.duration)
+      : 1;
+    const scale = Math.min(baseScale, chokeScale);
     const attack = Math.max(0.0008, spec.attack);
     const amplitude = gain.gain;
     amplitude.setValueAtTime(0.0001, when);
@@ -862,7 +776,7 @@ export class JamEngine {
     }
 
     const panner = ctx.createStereoPanner();
-    panner.pan.value = clamp(VOICE_PAN[hit.variant] ?? 0, -1, 1);
+    panner.pan.value = clamp(VOICE_PAN[variant.id] ?? 0, -1, 1);
     source.connect(filter).connect(gain).connect(panner).connect(this.drumBus);
 
     const handle: VoiceHandle = {
@@ -893,7 +807,7 @@ export class JamEngine {
     source.stop(Math.max(stopAt, startAt + 0.01));
 
     if (variant.chokeGroup === 'hat') {
-      this.activeOpenHat = hit.variant === 'hatOpen' ? handle : null;
+      this.activeOpenHat = variant.id === 'hatOpen' ? handle : null;
     }
   }
 

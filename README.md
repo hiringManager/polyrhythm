@@ -1,34 +1,28 @@
 # Polyrhythm · Prog & Fusion Drum Studio
 
-An offline-first, static **drum pattern studio** for Western fusion and progressive rock. The drum groove is the main event: 34 hand-authored grooves across 27 meters (from 4/4 and 3/4 through 5/4, 5/8, 7/8 in three groupings, 9/8, 11/8, 12/8, 13/8, 15/8, 15/16 and 17/16), played through **five selectable drum-kit perspectives** sampled from the CC0 Virtuosity Drums acoustic kit. A 3:4 polyrhythm etude and a generator for any allowed `A:B` ratio sit behind an explicit **No polyrhythm** default, and an optional root–fifth–octave practice drone is off by default.
+An offline-first, static **drum pattern studio** for Western fusion and progressive rock. The drum groove is the main event: 34 hand-authored grooves across 27 meters (from 4/4 and 3/4 through 5/4, 5/8, 7/8 in three groupings, 9/8, 11/8, 12/8, 13/8, 15/8, 15/16 and 17/16), played on the sampled Virtuosity Drums acoustic kit. A 3:4 polyrhythm etude and a generator for any allowed `A:B` ratio sit behind an explicit **No polyrhythm** default, and an optional root–fifth–octave practice drone is off by default.
 
-No accounts, analytics, CDNs, remote fonts, or runtime network calls. Every sample is bundled locally and precached by a generated service worker.
+No accounts, analytics, CDNs, remote fonts, or runtime network calls. Every drum sample is bundled in `public/samples/kit/` and precached by a generated service worker.
 
 ## Quick start
 
 ```bash
 npm install
 npm run dev       # http://127.0.0.1:5173
-npm test          # 47 library, accent, timing, sample, kit, persistence and MIDI checks
+npm test          # 48 library, accent, timing, sample, persistence and MIDI checks
 npm run build     # type-check + static build into dist/
 npm run preview   # serve the production build at http://127.0.0.1:4173
 ```
 
-Open the page and press **Play** (or tap a non-control area and press **Space**). The first gesture unlocks the `AudioContext`, loads the Studio kit, and starts playback. Pick a **time signature / meter**, a **groove**, and a **drum kit**; the default is the 4/4 Fusion Pocket on the Studio (Mid) kit at 104 BPM. The other kits finish preloading in the background so switching kits while playing is instant.
+Open the page and press **Play** (or tap a non-control area and press **Space**). The first gesture unlocks the `AudioContext`, loads the drum kit, and starts playback. Pick a **time signature / meter** and a **groove**; the default is the 4/4 Fusion Pocket at 104 BPM. The optional **drone** is off until you enable it.
 
 ## Drum-first design
 
-- **The pattern panel spans the full width.** Groove, grouping, counting notes, grid, kit selector and controls are the primary screen; the optional drone and project tools sit below it.
-- **Western kit only.** Kick, snare, hi-hat, toms, percussion and cymbals from the Virtuosity Drums acoustic kit. There is no second instrument or style library competing with the drums.
-- **Five real sample sets, not EQ presets.** Each kit is a separate set of recordings from a different microphone perspective, calibrated to a consistent mix:
-  - **Studio (Mid)** — balanced mid-field kit; the all-round reference and default.
-  - **Room** — room-microphone character: wider, more ambient and lively.
-  - **Lo-Fi** — gritty, mid-forward vintage kit with saturated character.
-  - **Overhead (Live)** — bright overhead perspective with shimmering cymbals and open toms.
-  - **Hybrid Punch** — close kick and snare paired with overhead cymbals and room toms for a modern punchy fusion sound.
+- **The pattern panel spans the full width.** Groove, grouping, counting notes, grid and controls are the primary screen; the optional drone and project tools sit below it.
+- **One acoustic kit, no clutter.** Kick, snare, hi-hat, toms, percussion and cymbals from the original Virtuosity Drums kit (53 WAVs). There is no second instrument or style library competing with the drums.
 - **Odd and compound meters are first-class.** 5/4 (3+2 and 2+3), 5/8 (2+3 and 3+2), 6/8, 7/4, 7/8 (2+2+3, 3+2+2, 2+3+2), 9/4, 9/8 (3+3+3 and 2+2+2+3), 11/8, 12/8, 13/8, 15/8, 6/4 and the 16th-note riff meters 5/16 through 17/16 are all authored, not just supported by an editor.
 - **Prog and fusion vocabulary.** 3+3+2 kick hemiolas, half-time backbeats, ghost-note snares, hi-hat chokes, tom pickups, ride-bell lifts and open-hat turnarounds are written into the grooves.
-- **Short opening accent.** Every groove opens with a simple choked-crash stab (~0.2 s) that marks beat 1 without ringing through the bar. A full crash cymbal is still available in the Cymbal lane when you want one.
+- **Short opening accent.** Every groove opens with a simple choked-crash stab that marks beat 1 without ringing through the bar. It reuses the existing crash recording with a 0.2 s runtime choke (no extra sample files); the full crash cymbal is still available in the Cymbal lane when you want one.
 - **Regulated tempo.** BPM is a whole number clamped to each groove's authored window, with a dedicated tempo slider. Switching grooves keeps your current tempo whenever it fits the new window; changing meter sets the new groove's nominal tempo.
 - **Polyrhythms stay, behind a clear off switch.** The **Polyrhythm** selector defaults to **No polyrhythm**. Choosing a ratio and pressing **Build** loads a cross-rhythm etude; choosing **No polyrhythm** returns to the last straight meter and groove.
 - **Drone is optional.** A synthesized root + fifth + octave pad can be enabled for pitch reference; it is off on first run.
@@ -37,7 +31,6 @@ Open the page and press **Play** (or tap a non-control area and press **Space**)
 |---|---|
 | Drum patterns are the primary content | `BUILTIN_METERS` / `BUILTIN_GROOVES` in `src/audio/presets.ts`, full-width pattern panel in `index.html` and `src/styles.css` |
 | Western fusion and prog rock grooves for all reasonable time signatures | 28 meters (27 in the picker + 3:4 polyrhythm), 34 grooves, pinned anchor tests in `tests/studio.test.ts` |
-| Selectable drum variants (sample sets) | `SAMPLE_KITS` / `SAMPLE_VARIANTS` in `src/audio/sampleManifest.ts`, built by `scripts/prepare_samples.py` |
 | Every meter uses `{ stepsPerCycle, subdivision, groups, accentsByStep }` and `sum(groups) === stepsPerCycle` | `src/types.ts`, `BUILTIN_METERS` and validators in `src/audio/presets.ts` |
 | Polyrhythms `A:B` use `lcm(A, B)` pulses per cycle with deterministic coincidences | `makePolyrhythmMeter`, `makePolyrhythmGroove`, built-in 3:4 meter/groove and tests |
 | Accents change gain **and** synthesis parameters, not gain alone | `ARTICULATIONS` + sample engine parameter shaping + tests asserting ≥ 2 non-gain changes for every accent pair |
@@ -206,45 +199,41 @@ Accent storage order is `downbeat`, `backbeat`, `group`, `apex`, `offbeat`, `gho
 
 **Density / fill** gates only stored `ghost` cells (ghost-note hats, ghost snares, ghost percussion). Each ghost hit has a deterministic priority (FNV-1a hash of meter, step, lane and variant; or an explicit `fill` threshold in imported data). At 0% none of them play; at 100% all play. Structural hits (downbeat, backbeat, group, apex, offbeat) are never dropped.
 
-**Velocity layers:** accents map onto each kit's soft / medium / hard layers by velocity — ghost hits use the soft layer, offbeat/neutral/group hits use the middle layer where a kit has three, and only backbeats (plus apex/downbeat) reach the hardest layer. Round robin stays deterministic per layer.
+**Velocity layers:** accents map onto each voice's soft / medium / hard layers by velocity — ghost hits use the soft layer, offbeat/neutral/group hits use the middle layer where a voice has three, and only backbeats (plus apex/downbeat) reach the hardest layer. Round robin stays deterministic per layer.
 
-## Drum kits and sample sets
+## Drum kit and short crash accent
 
-Every groove hit names a canonical drum voice (`kick`, `snareCenter`, `snareCross`, `hatClosed`, `hatOpen`, `hatPedal`, `crash`, `crashChoke`, `rideBell`, `highTom`, `lowTom`, `shaker`, `cowbell`, `claves`). The selected **drum kit** maps each voice to a concrete sample variant; grooves never change when you switch kits.
+There is one acoustic kit: the original Virtuosity Drums recordings (mid/close mics), 53 WAVs in `public/samples/kit/`, exposed as 13 playable voices plus one alias:
 
-| Kit id | Name | Character | Reverb send |
-|---|---|---|---:|
-| `studio` | Studio (Mid) | Balanced mid-field kit: punchy kick, centred snare and controlled cymbals. Default. | 0.10 |
-| `room` | Room | Room-microphone character: wider, more ambient and lively. | 0.055 |
-| `lofi` | Lo-Fi | Gritty, mid-forward vintage kit with saturated character. | 0.055 |
-| `oh` | Overhead (Live) | Bright overhead perspective: shimmering cymbals, open toms, live-stage feel. | 0.08 |
-| `punch` | Hybrid Punch | Close kick and snare with overhead cymbals and room toms: modern punchy fusion sound. | 0.08 |
+| Voice ids | Contents |
+|---|---|
+| `kick`, `snareCenter`, `snareCross`, `hatClosed`, `hatOpen`, `hatPedal`, `crash`, `rideBell`, `highTom`, `lowTom` | 3 velocity layers for kick, snare center, cross-stick and closed hi-hat; 2 round-robin takes per layer for those voices; layered open/closed cymbals and toms |
+| `shaker`, `cowbell`, `claves` | Close-mic percussion with round-robin takes |
+| `crashChoke` | Alias of the two `crash` recordings (`crash_v1_1.wav`, `crash_v2_1.wav`) with `chokeSeconds: 0.2` and gain 0.8. It adds **no WAV files**: the engine cuts and fades the crash after 0.2 s, giving the short opening accent on every groove. |
 
-- **58 variants / 239 WAV files / about 9.7 MB.** Each kit has 11 drum voices (3 velocity layers for kick, snare center, cross-stick and closed hi-hat; snare hits have two round-robin takes per layer; cymbals and toms have layered hits) and shares the three percussion voices.
-- **Calibrated per voice.** `scripts/prepare_samples.py` trims and fades each recording, then sets one scale per voice so its top layer hits a target RMS unless the peak cap (0.97) is reached first. Kicks and snares sit around −19 to −23 dBFS RMS; hats, bells, crashes and percussion sit lower by design, so cymbals and hats no longer compete with the kick for loudness.
-- **Short opening accent.** `crashChoke` is the crash recording trimmed to 0.20 s with a 120 ms choke fade. It is the only cymbal used by built-in groove openings. The standard `crash` voice is trimmed to 1.25 s (with a 160 ms fade) for manual use.
-- **Loading.** Unlock loads the active kit first (46–55 files) and the status pill returns to “Audio ready”. The other four kits preload quietly in the background; switching a kit while preloading shows a short “Loading drum kit…” status and keeps the transport running. If a kit is not ready yet, the engine keeps time with the Studio kit's matching voice.
-- **Kit voice mapping:** `Studio (Mid)` uses the mid mics; `Room`, `Lo-Fi` and `Overhead (Live)` use their respective mic perspectives for every drum voice; `Hybrid Punch` uses the kick mic for kick, snare mic for snare centre and cross-stick, overhead mics for hats and cymbals, and room mics for toms. Percussion always uses the shared close-mic recordings.
+- The full crash voice is unchanged and remains available in the Cymbal lane for manual placement when you want a ringing crash.
+- The manifest (`src/audio/sampleManifest.ts` and `public/samples/manifest.json`) lists 14 variants over the same 53 files (about 2.7 MB).
+- Velocity layers, accents, round robin, open-hat choking and kit-piece gains are unchanged from the original sample preparation; the engine changes below only shape how they are played back.
 
 ## Audio engine
 
-- **Unlock:** `AudioContext` is created lazily inside the first pointer/key gesture or Play click. Samples are fetched from relative `samples/kits/...` URLs and decoded via `decodeAudioData` (6-way concurrency pool). The status pill reports locked/loading/ready/suspended/error.
+- **Unlock:** `AudioContext` is created lazily inside the first pointer/key gesture or Play click. The 53 samples are fetched from relative `samples/kit/...` URLs and decoded via `decodeAudioData` (6-way concurrency pool). The status pill reports locked/loading/ready/suspended/error.
 - **Scheduler:** a 25 ms `setInterval` is used strictly as a wake-up. `scheduleAhead()` looks 100 ms ahead on `ctx.currentTime` and calls `source.start(when)`, AudioParam ramps and drone automation at exact future timestamps. Late wake-ups/tab stalls drop missed time instead of firing a catch-up burst. BPM changes apply to the next unscheduled step; meter/subdivision structure changes restart cleanly from step 0. Play/Pause/Stop cancel and fade pending voices.
 - **Playhead:** scheduled steps are queued with their AudioContext timestamps. `requestAnimationFrame` drains due events, highlights the whole column (step head, grouping block, lane cells, metric cell), updates cycle/step/pulse readouts, and advances a cycle progress bar.
-- **Drums:** kit-aware sample selection, deterministic round robin, velocity-layer mapping (see above), hat choke group (any hat stroke closes a ringing open hat at the new stroke's start time), gentle per-voice stereo placement (kick and snare centre, hats left, ride bell right, toms spread, crash and percussion offset), then the drum bus.
-- **Mix bus:** drum bus → master sum → 28 Hz high-pass → glue compressor (threshold −10 dB, ratio 3:1, 3 ms attack, 180 ms release) → master volume (default 82%) → output. The generated room reverb send is kit-specific, band-limited (200 Hz high-pass before the convolver, 7.5 kHz low-pass after) and shorter (0.95 s impulse) so it adds space without washing out the groove.
+- **Drums:** sample playback with velocity-layer mapping, deterministic round robin, hat choke group (any hat stroke closes a ringing open hat at the new stroke's start time), the runtime `crashChoke` envelope, and subtle per-voice stereo placement (kick and snare centre, hats left, ride bell right, toms spread, crash and percussion offset).
+- **Mix bus:** drum bus → master sum → 28 Hz high-pass → glue compressor (threshold −10 dB, ratio 3:1, 3 ms attack, 180 ms release) → master volume (default 82%) → output. The generated room reverb send (0.09) is band-limited (200 Hz high-pass before the convolver, 7.5 kHz low-pass after) with a shorter 0.95 s impulse, so it adds space without washing out the groove.
 - **Optional drone:** root (C3–B3 selectable) + perfect fifth (`1.5 × root`) + octave, built from five detuned oscillators panned across the stereo field. Signal path: sum → HPF at 120 Hz → brightness low-pass → LFO gain → duck gain → drone level → master. The sine LFO runs at `1 / cycleSeconds` and modulates both amplitude and brightness; its phase restarts on transport start/resume. Every cycle downbeat and every resolved `downbeat` accent schedules a fast attack / slow release duck (depth configurable, default 22%). The drone keeps playing independently when transport stops.
-- **No clipping guard:** every sample is scaled under a 0.97 peak cap during preparation, kit voices are loudness-calibrated against one another, the master compressor smooths coincident layers, and master volume defaults to 82%.
+- **No clipping guard:** sample files are peak-normalised at asset-prep time, variant gains balance kit pieces, the master compressor smooths coincident layers, and master volume defaults to 82%.
 
 ## Persistence, privacy, offline
 
-- **localStorage:** `polyrhythm.studio.v3` stores the working meter, groove, BPM, accent mode, density, master volume, drone and selected drum kit (`kitId`). Retired keys (`polyrhythm.studio.v1`, `polyrhythm.studio.v2`, `polyrhythm.practice.v1`) are removed on boot. Saves are debounced; invalid stored data falls back to defaults; storage failures show a toast and leave the session usable in memory.
-- **Service worker:** `vite.config.ts` emits `dist/sw.js` after the build with a fingerprinted cache name and a precache list of every emitted file (JS, CSS, HTML, manifest, icons, all 239 WAVs). URLs are resolved against the worker's own directory, so it works under `/repo/`. Production registration uses `new URL('./sw.js', document.baseURI)`. Offline tab reloads are served cache-first; navigations fall back to the cached `index.html`.
+- **localStorage:** `polyrhythm.studio.v3` stores the working meter, groove, BPM, accent mode, density, master volume and drone. Retired keys (`polyrhythm.studio.v1`, `polyrhythm.studio.v2`, `polyrhythm.practice.v1`) are removed on boot. Saves are debounced; invalid stored data falls back to defaults; storage failures show a toast and leave the session usable in memory.
+- **Service worker:** `vite.config.ts` emits `dist/sw.js` after the build with a fingerprinted cache name and a precache list of every emitted file (JS, CSS, HTML, manifest, icons, all 53 WAVs). URLs are resolved against the worker's own directory, so it works under `/repo/`. Production registration uses `new URL('./sw.js', document.baseURI)`. Offline tab reloads are served cache-first; navigations fall back to the cached `index.html`.
 - **PWA manifest:** relative `start_url: "./"`, scope `./`, local SVG + 192/512 PNG icons.
 
 ## Export / import
 
-- **JSON** (`Export JSON`): `{ kind: "polyrhythm-jam-project", schemaVersion: 3, exportedAt, sampleKitVersion, studio }`, where `studio` includes `kitId`. Import validates meter invariants, groove length/lane/accent/voice, polyrhythm metadata, BPM, density, swing, drone ranges, master volume and the drum-kit id, with clear errors and no partial state mutation. Files over 4 MB are rejected. Studio states saved before kit support (no `kitId`) import with the Studio kit; unknown kit ids are rejected.
+- **JSON** (`Export JSON`): `{ kind: "polyrhythm-jam-project", schemaVersion: 3, exportedAt, sampleKitVersion, studio }`. Import validates meter invariants, groove length/lane/accent/sample variant, polyrhythm metadata, BPM, density, swing, drone ranges and master volume, with clear errors and no partial state mutation. Files over 4 MB are rejected. Unknown extra fields (for example a `kitId` from an experimental export) are ignored.
 - **MIDI** (`Export MIDI`): hand-written Standard MIDI File format 0, division 24 PPQN, channel 10, one cycle. Includes track name, tempo meta event, time signature (cycle length in pulse units over the pulse value), any groove markers, and note-ons/note-offs with accent-derived velocities and lengths. Density gating, accent override, swing ticks and section markers are applied using the same resolver as the audio engine. GM mapping: kick 36, snare 38, cross-stick 37, closed hat 42, open hat 46, pedal hat 44, crash 49, choked crash accent 55 (short 3-tick note), ride bell 53, high tom 50, low tom 45, shaker 82, cowbell 56, claves 75.
 - **Not implemented:** MIDI import. Import covers project JSON only.
 
@@ -252,18 +241,18 @@ Every groove hit names a canonical drum voice (`kick`, `snareCenter`, `snareCros
 
 ```
 index.html                     UI shell, transport + tempo slider, drum-pattern panel, optional drone, I/O
-src/types.ts                   All shared interfaces (incl. DrumKitDef) and accent grammar constants
-src/audio/engine.ts            JamEngine: unlock, kit loading/preload, graph, scheduler, playback, drone
+src/types.ts                   All shared interfaces (incl. SampleVariantDef) and accent grammar constants
+src/audio/engine.ts            JamEngine: unlock, graph, scheduler, sample playback, runtime choke, drone
 src/audio/presets.ts           Meters, grooves, articulations, tempo regulation, resolution, validators
-src/audio/sampleManifest.ts    Auto-generated SAMPLE_KITS + SAMPLE_VARIANTS manifest
+src/audio/sampleManifest.ts    Auto-generated SAMPLE_VARIANTS manifest (incl. crashChoke alias)
 src/io.ts                      JSON validation/round-trip, MIDI writer, storage parsing, defaults
-src/main.ts                    DOM wiring, rendering, rAF playhead, tempo/kit/polyrhythm controls, SW setup
+src/main.ts                    DOM wiring, rendering, rAF playhead, tempo/polyrhythm controls, SW setup
 src/styles.css                 Responsive studio UI (local system fonts only)
-public/samples/kits/<kit>/*.wav  239 Virtuosity Drums one-shots across five kit perspectives
+public/samples/kit/*.wav       53 Virtuosity Drums one-shots (original kit)
 public/samples/manifest.json   Runtime-friendly copy of the sample manifest
 public/icon.svg, icon-*.png    Local PWA icons
-scripts/prepare_samples.py     Reproducible download/trim/calibrate/manifest generator
-tests/studio.test.ts           47 Vitest checks
+scripts/prepare_samples.py     Reproducible download/trim/normalise/manifest generator
+tests/studio.test.ts           48 Vitest checks
 .github/workflows/deploy.yml   Build, test and deploy dist/ to GitHub Pages
 THIRD_PARTY_NOTICES.md         CC0 sample provenance and license details
 ```
@@ -278,22 +267,22 @@ All asset URLs are relative (`.`) so the site works from `https://<user>.github.
 
 ## Sample provenance and regeneration
 
-All recordings are **CC0 1.0 Universal** (public domain). Details and the source file list are in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+All recordings are **CC0 1.0 Universal** (public domain). Details and the full source file list are in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
-- Acoustic drum kit: [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) by Versilian Studios & Karoryfer Samples (pinned commit `9f04cf9a…`), using its `mid`, `room`, `lofi`, `oh`, `kickmic` and `snaremic` microphone perspectives and close-mic percussion. This is the only bundled instrument.
+- Acoustic drum kit: [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) by Versilian Studios & Karoryfer Samples (pinned commit `9f04cf9a…`), mid/close microphone one-shots. This is the only bundled instrument.
 
-To regenerate after changing voices, gains or targets in `scripts/prepare_samples.py`:
+To regenerate after changing the selection in `scripts/prepare_samples.py`:
 
 ```bash
 python -m pip install numpy soundfile
 python scripts/prepare_samples.py
 ```
 
-This rebuilds `public/samples/kits/` (about 9.7 MB of normalised 16-bit/44.1 kHz mono WAVs) plus `src/audio/sampleManifest.ts` and `public/samples/manifest.json`. The generated files are committed, so neither the script nor network access is required to build or run the app.
+This writes normalised 16-bit/44.1 kHz mono WAVs (about 2.6 MB total) plus `src/audio/sampleManifest.ts` and `public/samples/manifest.json`. The script also emits the `crashChoke` alias over the two crash files. The generated files are committed, so neither the script nor network access is required to build or run the app.
 
 ## Verification
 
-`npm test` covers 47 checks:
+`npm test` covers 48 checks:
 
 - structural invariants and the 24-PPQN table for all 28 built-in meters, including every reasonable Western time signature from 2/4 to 17/16;
 - exact kick, backbeat-snare and ghost-snare placement for all 34 grooves, group-start alignment for the odd-meter variants, open-hat choke safety and the short choked-crash opening accent on every groove;
@@ -302,21 +291,20 @@ This rebuilds `public/samples/kits/` (about 9.7 MB of normalised 16-bit/44.1 kHz
 - tempo regulation (whole BPM, groove-window clamping, tempo preservation across groove changes) and accent-to-velocity-layer mapping;
 - accent specs changing multiple synthesis dimensions (not gain alone), accent cycling, deterministic density gating, Flat and Apex-override rules;
 - custom meter editor parsing/validation (partial pulses, non-whole ticks, step limit);
-- five-kit manifest integrity: every kit maps every canonical voice to distinct samples, the 0.2 s choked-crash accent, 239 bundled WAVs with RIFF/WAVE headers, size budget, retired-folder absence, and a copy check that the shipped product stays Western and drum-focused;
-- JSON round-trip at schema v3 (including `kitId`, sync/local state fallback and rejection of unknown kits), pristine-vs-edited detection, hostile/malformed/retired input rejection and stored-state rejection;
+- sample kit integrity: 14 variants over the original 53 bundled WAVs, the `crashChoke` alias (same crash recordings, 0.2 s runtime choke, no extra files), RIFF/WAVE headers, file-count parity, size budget and a copy check that the shipped product stays Western and drum-focused;
+- JSON round-trip, pristine-vs-edited detection, hostile/malformed/retired input rejection (including ignored extra fields such as a retired `kitId`) and stored-state rejection;
 - SMF header/tempo/time-signature/markers/note-on parsing across odd, compound and 16th-note meters, the short choked-crash MIDI note, and accent/density-derived velocities.
 
 Manual checklist for a local preview:
 
 1. Press Play once → status becomes “Audio ready”; kick, snare and hats play in time with a short opening accent (not a ringing crash); step highlight and cycle progress stay in sync; console shows no errors. The drone is off until you enable it.
-2. Cycle the **Drum kit** dropdown through Studio, Room, Lo-Fi, Overhead and Hybrid Punch while playing → the groove continues, the character changes, and all five kits finish preloading in the background.
-3. Move the tempo slider, use −/+, type an out-of-range BPM and tap tempo → BPM clamps to the displayed groove window. Change grooves within 4/4 → 108 BPM is preserved where it fits and clamped where it does not; change meter → nominal tempo for the new groove.
-4. Leave **Polyrhythm** on **No polyrhythm** → straight grooves only. Pick `4:5` and Build → a 20-step polyrhythm loads; choose **No polyrhythm** → the previous straight groove returns. Build `3:4` → the hand-authored 3:4 groove loads.
-5. Step through the time signature list (5/4, 7/8 variants, 9/8, 11/8, 13/8, 15/8, 15/16, 17/16) and each groove; check the counting line and grid grouping.
-6. Pause/Resume/Stop; switch meters while playing; drag Density and Swing; toggle accent modes; edit cells; add a tom/percussion lane; reset groove.
-7. Enable the optional drone → a root + fifth pad sounds; switch root notes; disable again.
-8. Edit a custom meter via the editor (`9/8` with pulse value 8, subdivision 2, groups `6+6+6`) → 18-step grid with groups `3+3+3`.
-9. Export JSON/MIDI; import the JSON; reload → state (including kit and tempo) restores. In a production build, wait for “Offline ready”, disconnect the network/stop the server, reload → app, kits and settings still work.
+2. Move the tempo slider, use −/+, type an out-of-range BPM and tap tempo → BPM clamps to the displayed groove window. Change grooves within 4/4 → 108 BPM is preserved where it fits and clamped where it does not; change meter → nominal tempo for the new groove.
+3. Leave **Polyrhythm** on **No polyrhythm** → straight grooves only. Pick `4:5` and Build → a 20-step polyrhythm loads; choose **No polyrhythm** → the previous straight groove returns. Build `3:4` → the hand-authored 3:4 groove loads.
+4. Step through the time signature list (5/4, 7/8 variants, 9/8, 11/8, 13/8, 15/8, 15/16, 17/16) and each groove; check the counting line and grid grouping.
+5. Pause/Resume/Stop; switch meters while playing; drag Density and Swing; toggle accent modes; edit cells; add a tom/percussion lane; reset groove.
+6. Enable the optional drone → a root + fifth pad sounds; switch root notes; disable again.
+7. Edit a custom meter via the editor (`9/8` with pulse value 8, subdivision 2, groups `6+6+6`) → 18-step grid with groups `3+3+3`.
+8. Export JSON/MIDI; import the JSON; reload → state restores. In a production build, wait for “Offline ready”, disconnect the network/stop the server, reload → app, kit and settings still work.
 
 ## Browser notes
 

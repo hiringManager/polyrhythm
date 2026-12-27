@@ -1,7 +1,7 @@
 {
   "name": "Polyrhythm — Prog & Fusion Drum Studio",
   "short_name": "Polyrhythm",
-  "description": "Offline fusion and prog rock drum studio: 34 grooves, five selectable multi-mic drum kits, regulated tempo, an optional polyrhythm generator, root-fifth drone, JSON and MIDI export.",
+  "description": "Offline fusion and prog rock drum studio: 34 grooves across odd and compound meters, a sampled acoustic kit, regulated tempo, an optional polyrhythm generator, root-fifth drone, JSON and MIDI export.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

@@ -56,7 +56,7 @@ export interface Meter {
 export interface GrooveHit {
   lane: LaneId;
   accent: Accent;
-  /** Canonical drum voice id (kick, snareCenter, …); the selected drum kit maps it to samples. */
+  /** Sample variant id from SAMPLE_VARIANTS. */
   variant: string;
   /** Optional per-hit label (counting syllable, sticking, or section cue). */
   label?: string;
@@ -97,19 +97,10 @@ export interface SampleVariantDef {
   family: string;
   gain: number;
   chokeGroup: string | null;
+  /** Optional runtime choke: fade the sample out after this many seconds (used by the short crash accent). */
+  chokeSeconds?: number;
   /** layers[velocityLayer][roundRobin] — never empty. */
   layers: SampleLayerFile[][];
-}
-
-/** A selectable drum-kit perspective: maps canonical groove voices to concrete sample variants. */
-export interface DrumKitDef {
-  id: string;
-  name: string;
-  description: string;
-  /** Reverb send level for this kit's drum bus (0..1). */
-  reverbSend: number;
-  /** Canonical voice id (kick, snareCenter, …) -> sample variant id. */
-  samples: Record<string, string>;
 }
 
 export interface PitchEnvelope {
@@ -181,8 +172,6 @@ export interface PatternSettings {
 
 export interface EnginePattern extends PatternSettings {
   masterVolume: number;
-  /** Selected drum-kit id from SAMPLE_KITS; resolves groove voices to kit samples. */
-  kitId: string;
 }
 
 export interface ScheduledStep {
@@ -206,7 +195,6 @@ export interface PersistedStudioState {
   density: number;
   masterVolume: number;
   drone: DroneSettings;
-  kitId: string;
 }
 
 export const PROJECT_SCHEMA_VERSION = 3;

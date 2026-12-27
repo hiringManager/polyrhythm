@@ -40,7 +40,6 @@ import {
   parseStoredStudio,
   serializeProject,
 } from './io';
-import { DEFAULT_KIT_ID, SAMPLE_KITS } from './audio/sampleManifest';
 import {
   ACCENTS,
   type AccentMode,
@@ -116,8 +115,6 @@ const cycleProgressFill = byId<HTMLDivElement>('cycle-progress-fill');
 
 const presetSelect = byId<HTMLSelectElement>('preset-select');
 const grooveSelect = byId<HTMLSelectElement>('groove-select');
-const kitSelect = byId<HTMLSelectElement>('kit-select');
-const kitHint = byId<HTMLSpanElement>('kit-hint');
 const ratioSelect = byId<HTMLSelectElement>('ratio-select');
 const ratioBuild = byId<HTMLButtonElement>('ratio-build');
 const ratioHint = byId<HTMLSpanElement>('ratio-hint');
@@ -377,7 +374,6 @@ function enginePattern(): EnginePattern {
     accentMode: studio.accentMode,
     density: studio.density,
     masterVolume: studio.masterVolume,
-    kitId: studio.kitId,
   };
 }
 
@@ -521,15 +517,6 @@ function syncPatternSelectors(): void {
   }
   populateSelect(grooveSelect, grooveOptions);
   grooveSelect.value = grooveIsBuiltinId ? currentGroove.id : '__working__';
-
-  // Drum kit (sample set) selector.
-  const activeKit = SAMPLE_KITS[studio.kitId] ?? SAMPLE_KITS[DEFAULT_KIT_ID];
-  populateSelect(
-    kitSelect,
-    Object.values(SAMPLE_KITS).map((kit) => ({ value: kit.id, label: kit.name })),
-  );
-  kitSelect.value = activeKit.id;
-  kitHint.textContent = activeKit.description;
 
   // Polyrhythm: explicit "No polyrhythm" setting (default) plus curated ratios + any custom ratio.
   const ratioOptions: Array<{ value: string; label: string }> = [
@@ -863,8 +850,7 @@ function renderGrid(): void {
           `Sounds as: ${resolved.articulation === 'neutral' ? 'neutral (flat)' : ACCENT_LABELS[resolved.articulation]} in ${MODE_LABELS[studio.accentMode]} mode`,
         ];
         if (hit.label) detail.push(`Label: ${hit.label}`);
-        const kitName = SAMPLE_KITS[studio.kitId]?.name ?? SAMPLE_KITS[DEFAULT_KIT_ID].name;
-        detail.push(`Voice: ${SAMPLE_LABEL(hit.variant)} · ${kitName} kit`);
+        detail.push(`Sample: ${SAMPLE_LABEL(hit.variant)}`);
         if (gated) detail.push(`Gated by density until ${resolved.fillRank}%`);
         detail.push('Click: next accent · Shift-click: clear');
         button.title = detail.join('\n');
@@ -1510,16 +1496,6 @@ function wireEvents(): void {
     rememberStraightSelection();
     scheduleSave();
     if (engine.transportState !== 'playing') renderIdleTransportReadout();
-  });
-
-  kitSelect.addEventListener('change', () => {
-    const kit = SAMPLE_KITS[kitSelect.value];
-    if (!kit) return;
-    studio.kitId = kit.id;
-    kitHint.textContent = kit.description;
-    syncEnginePattern();
-    scheduleSave();
-    showToast(`Drum kit: ${kit.name}.`, 'success');
   });
 
   ratioSelect.addEventListener('change', () => {

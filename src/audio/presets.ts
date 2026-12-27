@@ -19,13 +19,7 @@ import {
   type SampleVariantDef,
   type VoiceRole,
 } from '../types';
-import { DEFAULT_KIT_ID, SAMPLE_KITS, SAMPLE_VARIANTS, isDrumVoice } from './sampleManifest';
-
-/** Lane of a canonical drum voice, resolved through the default kit. */
-function voiceLane(voice: string): LaneId | undefined {
-  const variantId = SAMPLE_KITS[DEFAULT_KIT_ID]?.samples[voice];
-  return variantId ? SAMPLE_VARIANTS[variantId]?.lane : undefined;
-}
+import { SAMPLE_VARIANTS } from './sampleManifest';
 
 export const PPQN = 24;
 export const LOOKAHEAD_MS = 100;
@@ -359,9 +353,9 @@ export function validateGroove(groove: Groove, meter: Meter): string[] {
         }
         if (!isLaneId(hit.lane)) errors.push(`Step ${step + 1} hit ${index + 1} has an invalid lane.`);
         if (!isAccent(hit.accent)) errors.push(`Step ${step + 1} hit ${index + 1} has an invalid accent.`);
-        if (typeof hit.variant !== 'string' || !isDrumVoice(hit.variant)) {
-          errors.push(`Step ${step + 1} hit ${index + 1} references an unknown voice or sample variant.`);
-        } else if (isLaneId(hit.lane) && voiceLane(hit.variant) !== hit.lane) {
+        if (typeof hit.variant !== 'string' || !SAMPLE_VARIANTS[hit.variant]) {
+          errors.push(`Step ${step + 1} hit ${index + 1} references an unknown sample variant.`);
+        } else if (isLaneId(hit.lane) && SAMPLE_VARIANTS[hit.variant].lane !== hit.lane) {
           errors.push(`Step ${step + 1}: sample variant "${hit.variant}" belongs to a different lane.`);
         }
         if (hit.fill !== undefined && (typeof hit.fill !== 'number' || !Number.isFinite(hit.fill) || hit.fill < 0 || hit.fill > 100)) {

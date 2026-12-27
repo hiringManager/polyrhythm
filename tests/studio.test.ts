@@ -41,14 +41,7 @@ import {
   parseStoredStudio,
   serializeProject,
 } from '../src/io';
-import {
-  DEFAULT_KIT_ID,
-  DRUM_VOICES,
-  SAMPLE_KITS,
-  SAMPLE_KIT_VERSION,
-  SAMPLE_VARIANTS,
-  isDrumVoice,
-} from '../src/audio/sampleManifest';
+import { SAMPLE_KIT_VERSION, SAMPLE_VARIANTS } from '../src/audio/sampleManifest';
 import { velocityLayerIndex } from '../src/audio/engine';
 import { ACCENTS, LANE_IDS, type Groove, type LaneId } from '../src/types';
 
@@ -600,19 +593,14 @@ describe('groove library accuracy (fusion & prog)', () => {
     }
   });
 
-  it('keeps one hit per lane per step and resolves every hit voice in every drum kit', () => {
+  it('keeps one hit per lane per step and never puts a sample variant in the wrong lane', () => {
     for (const groove of allBuiltins()) {
       for (const step of groove.hitsByStep) {
         const lanes = step.map((hit) => hit.lane);
         expect(new Set(lanes).size).toBe(lanes.length);
         for (const hit of step) {
-          expect(isDrumVoice(hit.variant), `${groove.id}: ${hit.variant}`).toBe(true);
-          for (const kit of Object.values(SAMPLE_KITS)) {
-            const variantId = kit.samples[hit.variant];
-            const variant = SAMPLE_VARIANTS[variantId];
-            expect(variant, `${kit.id}/${hit.variant}`).toBeDefined();
-            expect(variant.lane, `${kit.id}/${hit.variant}`).toBe(hit.lane);
-          }
+          expect(SAMPLE_VARIANTS[hit.variant], `${groove.id}: ${hit.variant}`).toBeDefined();
+          expect(SAMPLE_VARIANTS[hit.variant].lane, `${groove.id}: ${hit.variant}`).toBe(hit.lane);
           expect(ACCENTS).toContain(hit.accent);
         }
       }
@@ -832,117 +820,99 @@ describe('meter & group editor', () => {
   });
 });
 
-describe('multi-kit sample manifest and bundled assets', () => {
+describe('sample kit manifest and bundled assets', () => {
   const publicDir = path.resolve(process.cwd(), 'public');
-  const expectedVoices = [
-    'kick', 'snareCenter', 'snareCross', 'hatClosed', 'hatOpen', 'hatPedal', 'crash', 'crashChoke',
-    'rideBell', 'highTom', 'lowTom', 'shaker', 'cowbell', 'claves',
-  ];
-  const kitDrumVoices = expectedVoices.filter((voice) => !['shaker', 'cowbell', 'claves'].includes(voice));
 
-  it('ships five selectable drum kits, each mapping every canonical voice to real samples', () => {
-    expect(Object.keys(SAMPLE_KITS)).toEqual(['studio', 'room', 'lofi', 'oh', 'punch']);
-    expect(DEFAULT_KIT_ID).toBe('studio');
-    expect([...DRUM_VOICES].sort()).toEqual([...expectedVoices].sort());
-    expect(Object.keys(SAMPLE_VARIANTS)).toHaveLength(5 * kitDrumVoices.length + 3);
-    const kits = Object.values(SAMPLE_KITS);
-    expect(new Set(kits.map((kit) => kit.id)).size).toBe(kits.length);
-    expect(new Set(kits.map((kit) => kit.name)).size).toBe(kits.length);
-    for (const kit of kits) {
-      expect(kit.name.length, kit.id).toBeGreaterThan(2);
-      expect(kit.description.length, kit.id).toBeGreaterThan(20);
-      expect(kit.reverbSend, kit.id).toBeGreaterThanOrEqual(0);
-      expect(kit.reverbSend, kit.id).toBeLessThanOrEqual(0.2);
-      expect(Object.keys(kit.samples).sort(), kit.id).toEqual([...expectedVoices].sort());
-      for (const voice of expectedVoices) {
-        const variant = SAMPLE_VARIANTS[kit.samples[voice]];
-        expect(variant, `${kit.id}/${voice}`).toBeDefined();
-        expect(variant.id, `${kit.id}/${voice}`).toBe(kit.samples[voice]);
-        expect(variant.family, `${kit.id}/${voice}`).toContain('Virtuosity Drums');
-        expect(variant.chokeGroup === 'hat', `${kit.id}/${voice}`).toBe(['hatClosed', 'hatOpen', 'hatPedal'].includes(voice));
-        expect(variant.layers.length).toBeGreaterThanOrEqual(1);
-        for (const layer of variant.layers) {
-          expect(layer.length).toBeGreaterThanOrEqual(1);
-          for (const file of layer) {
-            expect(file.file.startsWith('samples/kits/')).toBe(true);
-            expect(file.file.startsWith('/')).toBe(false);
-            expect(file.seconds).toBeGreaterThan(0.05);
-            expect(file.seconds).toBeLessThan(2);
-          }
-        }
-      }
-      // Main voices have multiple velocity layers and round-robin takes.
-      expect(SAMPLE_VARIANTS[kit.samples.kick].layers.length, kit.id).toBeGreaterThanOrEqual(3);
-      expect(SAMPLE_VARIANTS[kit.samples.kick].layers[0].length, kit.id).toBeGreaterThanOrEqual(2);
-      expect(SAMPLE_VARIANTS[kit.samples.snareCenter].layers.length, kit.id).toBeGreaterThanOrEqual(3);
-      expect(SAMPLE_VARIANTS[kit.samples.snareCross].layers.length, kit.id).toBeGreaterThanOrEqual(3);
-      expect(SAMPLE_VARIANTS[kit.samples.hatClosed].layers.length, kit.id).toBeGreaterThanOrEqual(3);
-    }
-    // Every kit uses genuinely different recordings for every drum voice; percussion is shared.
-    for (let i = 0; i < kits.length; i += 1) {
-      for (let j = i + 1; j < kits.length; j += 1) {
-        for (const voice of kitDrumVoices) {
-          expect(kits[i].samples[voice], `${kits[i].id}/${kits[j].id}/${voice}`).not.toBe(kits[j].samples[voice]);
-        }
-        for (const voice of ['shaker', 'cowbell', 'claves']) {
-          expect(kits[i].samples[voice], `${kits[i].id}/${kits[j].id}/${voice}`).toBe(kits[j].samples[voice]);
+  it('declares velocity layers and round-robin files for the acoustic kit plus the choked crash alias', () => {
+    const required = [
+      'kick', 'snareCenter', 'snareCross', 'hatClosed', 'hatOpen', 'hatPedal', 'crash', 'crashChoke', 'rideBell',
+      'highTom', 'lowTom', 'shaker', 'cowbell', 'claves',
+    ];
+    expect(Object.keys(SAMPLE_VARIANTS).sort()).toEqual([...required].sort());
+    for (const id of required) {
+      expect(SAMPLE_VARIANTS[id], id).toBeDefined();
+      expect(LANE_IDS, id).toContain(SAMPLE_VARIANTS[id].lane);
+      expect(SAMPLE_VARIANTS[id].family, id).toBe('Virtuosity Drums');
+      expect(SAMPLE_VARIANTS[id].layers.length, id).toBeGreaterThanOrEqual(1);
+      for (const layer of SAMPLE_VARIANTS[id].layers) {
+        expect(layer.length, id).toBeGreaterThanOrEqual(1);
+        for (const file of layer) {
+          expect(file.file.startsWith('samples/kit/'), `${id}: ${file.file}`).toBe(true);
+          expect(file.file.startsWith('/')).toBe(false);
+          expect(file.seconds).toBeGreaterThan(0.05);
+          expect(file.seconds).toBeLessThan(3);
         }
       }
     }
-    // The groove-opening accent is a genuinely short, choked crash in every kit (never a ringing cymbal).
-    for (const kit of kits) {
-      for (const layer of SAMPLE_VARIANTS[kit.samples.crashChoke].layers) {
-        for (const file of layer) expect(file.seconds, `${kit.id} crashChoke`).toBeLessThanOrEqual(0.25);
-      }
-      for (const layer of SAMPLE_VARIANTS[kit.samples.kick].layers) {
-        for (const file of layer) expect(file.seconds, `${kit.id} kick`).toBeLessThanOrEqual(0.6);
-      }
-    }
+    const usedVariants = new Set(BUILTIN_GROOVES.flatMap((groove) => groove.hitsByStep.flatMap((hits) => hits.map((hit) => hit.variant))));
+    for (const variant of usedVariants) expect(SAMPLE_VARIANTS[variant], variant).toBeDefined();
+    expect(usedVariants.has('crashChoke')).toBe(true);
+    // Main voices have multiple velocity layers and round-robin takes.
+    expect(SAMPLE_VARIANTS.kick.layers.length).toBeGreaterThanOrEqual(3);
+    expect(SAMPLE_VARIANTS.kick.layers[0].length).toBeGreaterThanOrEqual(2);
+    expect(SAMPLE_VARIANTS.snareCenter.layers.length).toBeGreaterThanOrEqual(3);
+    expect(SAMPLE_VARIANTS.snareCross.layers.length).toBeGreaterThanOrEqual(3);
+    expect(SAMPLE_VARIANTS.hatClosed.layers.length).toBeGreaterThanOrEqual(3);
+    expect(SAMPLE_VARIANTS.crash.layers.length).toBeGreaterThanOrEqual(2);
+    expect(SAMPLE_VARIANTS.highTom.layers[0].length).toBeGreaterThanOrEqual(2);
   });
 
-  it('has every kit WAV bundled locally with valid headers, a compact footprint and no retired folders', () => {
-    const seen = new Set<string>();
-    let totalBytes = 0;
+  it('implements the opening accent as a 0.2 s choke of the existing crash recording (no extra WAVs)', () => {
+    const crash = SAMPLE_VARIANTS.crash;
+    const choke = SAMPLE_VARIANTS.crashChoke;
+    expect(choke.lane).toBe('cymbal');
+    expect(choke.chokeGroup).toBeNull();
+    expect(choke.chokeSeconds).toBe(0.2);
+    expect(choke.layers).toEqual(crash.layers);
+    expect(choke.layers.flat().map((entry) => entry.file)).toEqual(['samples/kit/crash_v1_1.wav', 'samples/kit/crash_v2_1.wav']);
+    expect(crash.chokeSeconds).toBeUndefined();
+    // The full crash recording is still the original ~2 s cymbal; only the choke alias is short at playback.
+    expect(crash.layers.flat().every((entry) => entry.seconds > 1.5)).toBe(true);
+    expect(choke.gain).toBeGreaterThan(crash.gain);
+    expect(choke.gain).toBeLessThan(crash.gain * 2);
+  });
+
+  it('has every WAV bundled locally with valid RIFF/WAVE headers and a compact footprint', () => {
+    const seenFiles = new Set<string>();
+    const paths: string[] = [];
     for (const variant of Object.values(SAMPLE_VARIANTS)) {
       for (const layer of variant.layers) {
         for (const entry of layer) {
-          if (seen.has(entry.file)) continue;
-          seen.add(entry.file);
-          const filePath = path.join(publicDir, entry.file);
-          expect(fs.existsSync(filePath), entry.file).toBe(true);
-          const stat = fs.statSync(filePath);
-          expect(stat.size, entry.file).toBeGreaterThan(2000);
-          const header = fs.readFileSync(filePath).subarray(0, 12);
-          expect(header.toString('ascii', 0, 4), entry.file).toBe('RIFF');
-          expect(header.toString('ascii', 8, 12), entry.file).toBe('WAVE');
-          totalBytes += stat.size;
+          if (seenFiles.has(entry.file)) continue;
+          seenFiles.add(entry.file);
+          paths.push(path.join(publicDir, entry.file));
         }
       }
     }
-    const onDisk: string[] = [];
-    const walk = (directory: string): void => {
-      for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
-        const full = path.join(directory, item.name);
-        if (item.isDirectory()) walk(full);
-        else if (item.name.endsWith('.wav')) onDisk.push(full);
-      }
-    };
-    walk(path.join(publicDir, 'samples', 'kits'));
-    expect(seen.size).toBe(239);
-    expect(onDisk).toHaveLength(seen.size);
-    expect(totalBytes).toBeGreaterThan(8_000_000);
-    expect(totalBytes).toBeLessThan(14_000_000);
-    // Only the multi-kit folder ships; retired folders are gone.
-    expect(fs.existsSync(path.join(publicDir, 'samples', 'kit'))).toBe(false);
+    let totalBytes = 0;
+    for (const filePath of paths) {
+      expect(fs.existsSync(filePath), filePath).toBe(true);
+      const stat = fs.statSync(filePath);
+      expect(stat.size, filePath).toBeGreaterThan(2000);
+      const header = fs.readFileSync(filePath).subarray(0, 12);
+      expect(header.toString('ascii', 0, 4), filePath).toBe('RIFF');
+      expect(header.toString('ascii', 8, 12), filePath).toBe('WAVE');
+      totalBytes += stat.size;
+    }
+    // Exactly the original 53 recordings; the choke accent is an alias and adds no files.
+    expect(paths).toHaveLength(53);
+    for (const filePath of paths) expect(path.basename(filePath)).not.toContain('crashChoke');
+    const onDisk = fs.readdirSync(path.join(publicDir, 'samples', 'kit')).filter((name) => name.endsWith('.wav'));
+    expect(onDisk).toHaveLength(paths.length);
+    expect(totalBytes).toBeGreaterThan(2_000_000);
+    expect(totalBytes).toBeLessThan(4_000_000);
+    // Only the original single-kit folder ships; retired and experimental folders are gone.
+    expect(fs.existsSync(path.join(publicDir, 'samples', 'kit'))).toBe(true);
+    expect(fs.existsSync(path.join(publicDir, 'samples', 'kits'))).toBe(false);
     expect(fs.existsSync(path.join(publicDir, 'samples', 'tabla'))).toBe(false);
     const publicSamples = JSON.parse(fs.readFileSync(path.join(publicDir, 'samples', 'manifest.json'), 'utf8')) as {
       version: string;
-      kits: Array<{ id: string }>;
-      variants: unknown[];
+      variants: Array<{ id: string; files: string[] }>;
     };
     expect(publicSamples.version).toBe(SAMPLE_KIT_VERSION);
-    expect(publicSamples.kits.map((kit) => kit.id)).toEqual(Object.keys(SAMPLE_KITS));
     expect(publicSamples.variants).toHaveLength(Object.keys(SAMPLE_VARIANTS).length);
+    const publicChoke = publicSamples.variants.find((variant) => variant.id === 'crashChoke');
+    expect(publicChoke?.files).toEqual(['samples/kit/crash_v1_1.wav', 'samples/kit/crash_v2_1.wav']);
     expect(fs.existsSync(path.join(publicDir, 'icon.svg'))).toBe(true);
     const manifest = fs.readFileSync(path.join(publicDir, 'manifest.webmanifest'), 'utf8');
     expect(manifest).toContain('"start_url": "./"');
@@ -985,7 +955,6 @@ describe('JSON persistence and project import/export', () => {
     studio.accentMode = 'apex';
     studio.density = 40;
     studio.drone.enabled = true;
-    studio.kitId = 'room';
     const json = serializeProject(studio);
     const exported = JSON.parse(json) as Record<string, unknown>;
     expect(exported.schemaVersion).toBe(3);
@@ -995,8 +964,8 @@ describe('JSON persistence and project import/export', () => {
     expect(parsed.studio.groove).toEqual(studio.groove);
     expect(parsed.studio.drone).toEqual(studio.drone);
     expect(parsed.studio.bpm).toBe(96);
-    expect(parsed.studio.kitId).toBe('room');
     expect('practiceLog' in parsed).toBe(false);
+    expect('kitId' in parsed.studio).toBe(false);
   });
 
   it('keeps pristine built-in meters and grooves recognisable after a JSON round trip', () => {
@@ -1060,15 +1029,12 @@ describe('JSON persistence and project import/export', () => {
     const retiredMetricAccent = JSON.parse(serializeProject(createDefaultStudioState()));
     retiredMetricAccent.studio.meter.accentsByStep[0] = 'khali';
     expect(() => parseProjectFile(JSON.stringify(retiredMetricAccent))).toThrow(/accent/i);
-    // Drum-kit selection: unknown kits are rejected, while files from before kit support get the default kit.
-    const badKit = JSON.parse(serializeProject(createDefaultStudioState()));
-    badKit.studio.kitId = 'not-a-kit';
-    expect(() => parseProjectFile(JSON.stringify(badKit))).toThrow(/kit/i);
-    const noKit = JSON.parse(serializeProject(createDefaultStudioState()));
-    delete noKit.studio.kitId;
-    const parsedNoKit = parseProjectFile(JSON.stringify(noKit));
-    expect(parsedNoKit.studio.kitId).toBe('studio');
-    expect(parseStoredStudio(JSON.stringify(noKit.studio))?.kitId).toBe('studio');
+    // Unknown/extra fields such as a retired kitId are ignored, so files from the experimental build still load.
+    const extraFields = JSON.parse(serializeProject(createDefaultStudioState()));
+    extraFields.studio.kitId = 'lofi';
+    const parsedExtra = parseProjectFile(JSON.stringify(extraFields));
+    expect(parsedExtra.studio.groove.id).toBe('fusion-44-pocket');
+    expect('kitId' in parsedExtra.studio).toBe(false);
   });
 
   it('rejects retired schema versions and bad stored JSON', () => {
@@ -1089,13 +1055,12 @@ describe('JSON persistence and project import/export', () => {
     expect(parseStoredStudio(JSON.stringify(createDefaultStudioState()))?.groove.id).toBe('fusion-44-pocket');
   });
 
-  it('provides a safe drum-first default studio with the 4/4 fusion pocket, Studio kit and the drone off', () => {
+  it('provides a safe drum-first default studio with the 4/4 fusion pocket and the drone off', () => {
     const state = createDefaultStudioState();
     expect(state.meter.id).toBe('meter-44');
     expect(state.groove.id).toBe('fusion-44-pocket');
     expect(state.bpm).toBe(getBuiltinGroove('fusion-44-pocket')!.bpm);
     expect(state.drone.enabled).toBe(false);
-    expect(state.kitId).toBe('studio');
     expect(validateGroove(state.groove, state.meter)).toEqual([]);
   });
 });

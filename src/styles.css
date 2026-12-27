@@ -696,7 +696,7 @@ input::placeholder {
 
 .pattern-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 }
@@ -1633,10 +1633,6 @@ input::placeholder {
 @media (max-width: 1080px) {
   .pattern-controls {
     grid-template-columns: 1fr 1fr;
-  }
-
-  .pattern-controls > .field:nth-child(3) {
-    grid-column: 1 / -1;
   }
 
   .shape-controls {
