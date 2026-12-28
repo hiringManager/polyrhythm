@@ -1,13 +1,14 @@
-# Polyrhythm · Prog & Fusion Drum Studio
+# Polyrhythm — Drum Pattern Generator
 
-An offline-first, static drum studio for Western fusion and progressive rock. The drums are a real sampled acoustic kit — **AVL Drumkits “Red Zeppelin”** by Glen MacArthur (CC-BY-SA 3.0), five recorded velocity layers per piece — mixed cleanly with no accent processing. The grooves are the main event: 27 hand-authored multi-bar phrases across 24 time signatures, with fills and bar-to-bar variation, one global tempo that never moves on its own, and an optional polyrhythm generator behind a **No polyrhythm** default.
+An offline-first drum pattern generator: 27 built-in multi-bar patterns across 24 time signatures, a sampled acoustic drum kit (**AVL Drumkits “Red Zeppelin”** by Glen MacArthur, CC-BY-SA 3.0, five recorded velocity layers per piece), one global tempo with optional swing, an optional polyrhythm builder behind a **No polyrhythm** default, and a practice drone. Patterns are authored and counted in standard Western notation and every groove can be edited, rebuilt from custom pulse groups, or viewed as a staff sheet.
+
 
 ## Quick start
 
 ```bash
 npm install
 npm run dev       # http://127.0.0.1:5173
-npm test          # 51 meter, groove, tempo, swing, sample-kit, sheet-view, theme/stop/sizing, JSON, MIDI and copy checks
+npm test          # 52 meter, groove, tempo, swing, sample-kit, sheet-view, theme/stop/sizing, JSON, MIDI and copy checks
 npm run build     # type-check + static build into dist/
 npm run preview   # serve the production build at http://127.0.0.1:4173
 ```
@@ -61,7 +62,9 @@ Phrase length = `bars × stepsPerCycle` steps. Duration = `steps × ticks/step �
 
 ## Groove library (27 grooves)
 
-Every groove is validated for bar length, lane/voice matching, one hit per lane per step and velocity range. Ghost notes are authored with velocity 0.35 or lower; firm hits reach 0.95–1.0.
+Every groove is validated for bar length, lane/voice matching, one hit per lane per step and velocity range.
+
+**Accent hierarchy (Western metric stress):** every bar downbeat kick is the top accent (`1.0`); group-start kicks sit at `0.86–0.90` and syncopated pushes at `0.80–0.85`; snare backbeats/fill snares are `0.90–0.95` (soft fill pickups `0.55`, ghost snares `0.35`); closed hats are `0.66` on the beat / `0.50` on the off-beat 8th with ghost 16ths at `0.32`; open hats lift to `0.72`; ride-bell accents sit at `0.70` (above every closed hat, and they replace the hat on that step); tom fills build evenly from about `0.80` to `0.94` and never exceed the snare accent. The sheet view prints a standard `>` accent above each column that carries a hit at `0.92` or above, and parentheses around ghost notes.
 
 | Groove | Meter | Bars | Character |
 |---|---|---:|---|
@@ -148,7 +151,7 @@ The **Sequencer | Sheet test** toggle sits in the pattern toolbar. The sequencer
 
 - Each bar is drawn as its own staff system with a neutral percussion clef, time signature (stacked numbers, or the ratio for polyrhythm meters), barlines, bar numbers and the tempo mark.
 - Notes follow a drum key: filled heads for kick, snare and toms; x heads for hi-hats, ride, crash, cross-stick, tambourine, cowbell and clap; an open diamond for the ride bell; `o` above open hi-hats and an underline for pedal hi-hat.
-- Articulation follows the authored hits: ghost notes (velocity below 0.5) are parenthesised and dimmed; stems and double beams follow the meter's pulse grouping, isolated notes get flags, and silent chunks show rests.
+- Articulation follows the authored hits: ghost notes (velocity below 0.5) are parenthesised and dimmed; strongly accented columns (any hit at velocity 0.92+) carry a standard accent mark (`>`) above the top note; stems and double beams follow the meter's pulse grouping, isolated notes get flags, and silent chunks show rests.
 - Grouping brackets beneath each staff mirror the sequencer's grouping row. A notation key lists only the voices used by the phrase.
 - The sheet updates live with phrase, edit, tempo and reset changes; while playing, the current step column is highlighted on the sheet too (and stays in sync via the timer-backed readout).
 - The view choice is in-memory only and is not stored in localStorage.
@@ -176,7 +179,7 @@ public/samples/kit/*.wav   70 trimmed AVL Red Zeppelin samples (CC-BY-SA 3.0 der
 public/samples/manifest.json   Runtime-readable sample manifest with attribution
 public/icon.svg, icon-*.png, manifest.webmanifest   local PWA assets
 scripts/prepare_samples.py Reproducible download/trim/manifest generator for the kit
-tests/studio.test.ts       51 Vitest checks
+tests/studio.test.ts       52 Vitest checks
 .github/workflows/deploy.yml   build, test, deploy dist/ to GitHub Pages
 README.md, THIRD_PARTY_NOTICES.md
 ```
@@ -206,13 +209,14 @@ The script downloads the 70 source FLACs, writes the trimmed WAVs to `public/sam
 
 ## Verification
 
-`npm test` covers 51 checks:
+`npm test` covers 52 checks:
 
 - structural validity, the full 25-meter table, signature coverage (2/4 through 17/16), grouping variants and 24-PPQN timing for one- and two-bar phrases;
 - global tempo regulation (clamping, rounding, no per-groove tempo fields, default 100 BPM);
 - all curated polyrhythm ratios, non-coprime cases, built-in 3:4 metadata and rejection of invalid ratios;
 - all 27 grooves: validation, natural dynamics, no crash voice in built-ins, bar-to-bar variation and tom fills on every multi-bar phrase, pinned flagship/odd-meter/16th-note anchors, and immutable authoring copies;
 - standard-pattern hygiene: ride-bell accents never double a hi-hat, no tom or fill collides with a hi-hat, generated polyrhythm etudes skip the closed hat at apex ride bells, every built-in cymbal hit is a ride bell (no random ride-bow stabs over hats), and single-pulse custom meters get a 2-and-4 snare backbeat in the starter groove;
+- Western accent hierarchy across all 27 grooves: bar-downbeat kicks are exactly 1.0 while off-downbeat kicks stay ≤ 0.90; played snares are either soft fill pickups (0.55–0.60) or backbeat/fill accents (≥ 0.86), with ghosts ≤ 0.36; closed hats cap at 0.68, ghost hats/ghosts stay ≤ 0.36; open hats are ≥ 0.70; ride bells are ≥ 0.70 and strictly above every closed hat; toms stay in 0.80–0.95;
 - global swing: clamping 50–75%, long–short pair timing that preserves bar length, bar-downbeat safety in odd-length bars, persistence and legacy fallback to 50%, JSON range rejection, MIDI onset shifts and phrase-end clamping, plus source guards that the swing control sits in the top transport and the per-pattern prose is gone from the info block;
 - the pulse-based meter editor (groups typed in pulses, auto-generated signature prefix, pulse-note change keeping pulses and picking the standard 16th grid) and the lane editor labels;
 - custom meter editor parsing, rejections and one-bar starter groove generation;
@@ -220,7 +224,7 @@ The script downloads the 70 source FLACs, writes the trimmed WAVs to `public/sam
 - layout guards: no Project panel or JSON/MIDI export buttons in the page, Polyrhythm panel directly above the sequencer toolbar, sample attribution in the footer, default Swing Off / “No swing” and drone off;
 - library-only serialiser tests (no UI): JSON round-trip at schema v4 (including `sampleKitVersion` and `swing`), pristine detection, retired schema rejection, malformed/hostile input rejection and stored-state rejection;
 - library-only MIDI builder tests (no UI): header/tempo/time signatures/note timing/velocities/lengths for 4/4, odd, compound, 16th-note and polyrhythm phrases, including identical notes at different global tempos, swing onset shifts and the ride/ride-bell/percussion note map;
-- the sheet view: every voice mapped to a non-colliding drum-key slot, pulse grouping/beam chunks, flags and rests by 24-PPQN duration, one note group per hit, ghost-note parentheses, clef/staff/time-signature/tempo/bar markup, polyrhythm ratios, XML escaping of hostile imported names, silent-phrase rests, and the Sequencer/Sheet toggle keeping the grid intact while wiring the timer-backed transport readout;
+- the sheet view: every voice mapped to a non-colliding drum-key slot, pulse grouping/beam chunks, flags and rests by 24-PPQN duration, one note group per hit, ghost-note parentheses, one accent mark (`>`) per strongly accented column, clef/staff/time-signature/tempo/bar markup, polyrhythm ratios, XML escaping of hostile imported names, silent-phrase rests, and the Sequencer/Sheet toggle keeping the grid intact while wiring the timer-backed transport readout;
 - the dark-by-default theme (dark token block before the light override, `data-theme="dark"` markup, header toggle and stored preference), Stop silencing and persisting the drone off, and responsive sequencer column sizing (24 px floor, width fitting, ResizeObserver, tabular non-overflowing step numbers);
 - a copy check keeping the product Western, drum-focused, properly attributed (AVL Drumkits / Glen MacArthur / CC-BY-SA) and free of old accent terminology.
 

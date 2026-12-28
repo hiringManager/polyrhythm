@@ -402,6 +402,51 @@ describe('groove library: multi-bar fusion & prog phrases', () => {
     }
   });
 
+  it('uses a consistent Western accent hierarchy across all built-in grooves', () => {
+    for (const groove of BUILTIN_GROOVES) {
+      const meter = getBuiltinMeter(groove.meterId)!;
+      const barLen = meter.stepsPerCycle;
+      for (let bar = 0; bar < groove.bars; bar += 1) {
+        const downbeatKick = groove.hitsByStep[bar * barLen].find((hit) => hit.lane === 'kick');
+        expect(downbeatKick?.velocity, `${groove.id} bar ${bar + 1} downbeat kick`).toBe(1);
+      }
+      let maxClosedHat = 0;
+      let minBell = 1;
+      for (const [stepIndex, hits] of groove.hitsByStep.entries()) {
+        const local = stepIndex % barLen;
+        for (const hit of hits) {
+          if (hit.lane === 'kick' && local !== 0) {
+            expect(hit.velocity, `${groove.id} off-downbeat kick`).toBeLessThanOrEqual(0.9);
+          }
+          if (hit.lane === 'snare') {
+            if (hit.velocity < 0.5) expect(hit.velocity, `${groove.id} ghost snare`).toBeLessThanOrEqual(0.36);
+            else if (hit.velocity < 0.85) expect(hit.velocity, `${groove.id} soft fill snare`).toBeGreaterThanOrEqual(0.55);
+            else expect(hit.velocity, `${groove.id} backbeat/fill snare`).toBeGreaterThanOrEqual(0.86);
+          }
+          if (hit.voice === 'hatClosed') {
+            if (hit.velocity < 0.5) expect(hit.velocity, `${groove.id} ghost hat`).toBeLessThanOrEqual(0.36);
+            else {
+              expect(hit.velocity, `${groove.id} closed hat`).toBeGreaterThanOrEqual(0.5);
+              maxClosedHat = Math.max(maxClosedHat, hit.velocity);
+            }
+          }
+          if (hit.voice === 'hatOpen') expect(hit.velocity, `${groove.id} open hat lift`).toBeGreaterThanOrEqual(0.7);
+          if (hit.voice === 'rideBell') minBell = Math.min(minBell, hit.velocity);
+          if (VOICE_INFO[hit.voice].lane === 'toms') {
+            expect(hit.velocity, `${groove.id} tom`).toBeGreaterThanOrEqual(0.8);
+            expect(hit.velocity, `${groove.id} tom`).toBeLessThanOrEqual(0.95);
+          }
+        }
+      }
+      // Ride-bell accents sit above the hi-hat timekeeping level; open hats lift above closed hats.
+      if (minBell <= 1) {
+        expect(minBell, `${groove.id} ride-bell accent`).toBeGreaterThanOrEqual(0.7);
+        if (maxClosedHat > 0) expect(minBell, `${groove.id} bell vs closed hat`).toBeGreaterThan(maxClosedHat);
+      }
+      expect(maxClosedHat, `${groove.id} closed hats`).toBeLessThanOrEqual(0.68);
+    }
+  });
+
   it('gives single-pulse custom meters a standard backbeat in the starter groove', () => {
     const result = parseMeterDraft({ name: 'Custom 4/4', beatUnit: 4, subdivision: 4, groupsText: '4+4+4+4' });
     expect(result.errors).toEqual([]);
@@ -1193,6 +1238,12 @@ describe('sheet view (test feature)', () => {
     // One note group per hit, one ghost parenthesis pair per ghost note.
     expect((svg.match(/<g class="sheet-note[ "]/g) ?? []).length).toBe(hits.length);
     expect((svg.match(/class="sheet-ghost"/g) ?? []).length).toBe(ghostHits * 2);
+    // Western accent marks (>) appear once per column containing a strongly accented hit (velocity 0.92+).
+    const accentColumns = groove.hitsByStep.filter((stepHits) => stepHits.some((hit) => hit.velocity >= 0.92)).length;
+    expect(accentColumns).toBe(4);
+    expect((svg.match(/class="sheet-accent"/g) ?? []).length).toBe(accentColumns);
+    expect(svg).toContain('class="sheet-accent"');
+    expect(html).toContain('accent mark');
     expect((svg.match(/class="sheet-step"/g) ?? []).length).toBe(grooveLength(groove));
     expect(svg).toContain('data-sheet-step="0"');
     expect(svg).toContain(`data-sheet-step="${grooveLength(groove) - 1}"`);

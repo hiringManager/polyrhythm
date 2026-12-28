@@ -357,7 +357,7 @@ export function makePolyrhythmGroove(meter: Meter): Groove {
     addHit(grid, step, 'kick', 'kick', apexSteps.includes(step) ? 1 : 0.86);
   }
   for (const step of snareSteps) addHit(grid, step, 'snare', 'snare', 0.9);
-  for (const step of apexSteps) addHit(grid, step, 'cymbal', 'rideBell', 0.58);
+  for (const step of apexSteps) addHit(grid, step, 'cymbal', 'rideBell', 0.7);
   const subdivision = meter.subdivision;
   const apexSet = new Set(apexSteps);
   for (let step = 0; step < meter.stepsPerCycle; step += 1) {
@@ -418,7 +418,7 @@ function gsn(grid: Grid, ...steps: number[]): void {
 
 /** Ride-bell accent replacing the closed hat at that step (callers pass skipClosed for the hat slice). */
 function bell(grid: Grid, ...steps: number[]): void {
-  for (const step of steps) put(grid, step, 'cymbal', 'rideBell', 0.58);
+  for (const step of steps) put(grid, step, 'cymbal', 'rideBell', 0.7);
 }
 
 function tomH(grid: Grid, step: number, velocity = 0.82): void {
@@ -446,7 +446,7 @@ function driveHats(
   const ghost = options.ghost ?? Array.from({ length: Math.floor(len / 2) }, (_, index) => index * 2 + 1);
   for (let local = 0; local < len; local += 2) {
     if (skipClosed.has(local)) continue;
-    if (open.has(local)) put(grid, start + local, 'hat', 'hatOpen', 0.68);
+    if (open.has(local)) put(grid, start + local, 'hat', 'hatOpen', 0.72);
     else put(grid, start + local, 'hat', 'hatClosed', local % 4 === 0 ? 0.66 : 0.5);
   }
   for (const local of ghost) {
@@ -767,10 +767,10 @@ function makeProg54Drive32(): Groove {
 function makeFusion54Turn23(): Groove {
   const grid = emptyGrid(40);
   // 2+3: kick on both group starts plus a 4& push; bell marks the 3-group start on pulse 3.
-  k(grid, 0, 1); k(grid, 8, 0.85); k(grid, 14, 0.85);
+  k(grid, 0, 1); k(grid, 8, 0.9); k(grid, 14, 0.85);
   sn(grid, 4, 0.9); sn(grid, 16, 0.95); gsn(grid, 7, 11, 19);
   driveHats(grid, 0, 20, { open: [18], skipClosed: [8] }); bell(grid, 8);
-  k(grid, 20, 1); k(grid, 28, 0.85); k(grid, 34, 0.85);
+  k(grid, 20, 1); k(grid, 28, 0.9); k(grid, 34, 0.85);
   sn(grid, 24, 0.9); sn(grid, 36, 0.95); gsn(grid, 27, 31);
   driveHats(grid, 20, 20, { ghost: [1, 3, 5, 7, 9, 11, 13, 15], skipClosed: [8, 18] }); bell(grid, 28);
   sn(grid, 37, VELOCITY.soft); tomH(grid, 38, 0.82); tomL(grid, 39, 0.88);
@@ -790,7 +790,7 @@ function makeProg64Gallop(): Groove {
   k(grid, 24, 1); k(grid, 32, 0.85); k(grid, 36, 0.9);
   sn(grid, 28, 0.9); sn(grid, 40, 0.95); gsn(grid, 31, 35, 39);
   driveHats(grid, 24, 24, { ghost: [1, 3, 5, 7, 9, 11, 13, 15, 17], skipClosed: [12, 18, 20, 22] });
-  tomH(grid, 42, 0.82); tomH(grid, 43, 0.8); tomL(grid, 44, 0.85); tomL(grid, 45, 0.86); sn(grid, 46, 0.86); sn(grid, 47, 0.95);
+  tomH(grid, 42, 0.8); tomH(grid, 43, 0.82); tomL(grid, 44, 0.86); tomL(grid, 45, 0.88); sn(grid, 46, 0.91); sn(grid, 47, 0.95);
   bell(grid, 36);
   return defineGroove(grid, {
     id: 'prog-64-gallop', meterId: 'meter-64', name: '6/4 Prog Gallop (3+3)', style: 'Prog rock · 6/4', bars: 2,
@@ -834,13 +834,13 @@ function makeProg94Cinematic(): Groove {
 
 function makeProg58Rush23(): Groove {
   const grid = emptyGrid(20);
-  k(grid, 0, 1); k(grid, 4, 0.85); k(grid, 7, 0.85);
+  k(grid, 0, 1); k(grid, 4, 0.9); k(grid, 7, 0.85);
   sn(grid, 2, 0.9); sn(grid, 6, 0.95); gsn(grid, 9);
   driveHats(grid, 0, 10, { skipClosed: [4] }); bell(grid, 4);
-  k(grid, 10, 1); k(grid, 14, 0.85); k(grid, 17, 0.85);
+  k(grid, 10, 1); k(grid, 14, 0.9); k(grid, 17, 0.85);
   sn(grid, 12, 0.9); sn(grid, 16, 0.95);
   driveHats(grid, 10, 10, { ghost: [1, 3, 5, 7], skipClosed: [4, 8] }); bell(grid, 14);
-  tomH(grid, 18, 0.82); tomL(grid, 19, 0.88);
+  tomH(grid, 18, 0.82); tomL(grid, 19, 0.9);
   return defineGroove(grid, {
     id: 'prog-58-rush-23', meterId: 'meter-58', name: '5/8 Prog Rush (2+3)', style: 'Prog rock · 5/8', bars: 2,
     description: 'A brisk 5/8 (2+3) rush: kick on pulses 1 and 3 with a push on 4&, backbeats on pulses 2 and 4, a ride bell on pulse 3, and a tom turnaround at the end of bar 2.',
@@ -857,7 +857,7 @@ function makeProg68Drive(): Groove {
   k(grid, 12, 1); k(grid, 16, 0.85); k(grid, 18, 0.9);
   sn(grid, 18, 0.95); gsn(grid, 15, 21);
   driveHats(grid, 12, 12, { ghost: [1, 3, 5, 7, 9], skipClosed: [6, 10] }); bell(grid, 18);
-  tomH(grid, 22, 0.82); tomL(grid, 23, 0.88);
+  tomH(grid, 22, 0.82); tomL(grid, 23, 0.9);
   return defineGroove(grid, {
     id: 'prog-68-drive', meterId: 'meter-68', name: '6/8 Prog Drive (3+3)', style: 'Prog rock · 6/8', bars: 2,
     description: 'A driving 6/8 built on two dotted-quarter beats: kick on pulses 1, 3, 4 and 6, snare on pulse 4 with a ride bell, ghost snares and an open hat on pulse 6. Bar 2 ends with a tom fill.',
@@ -868,13 +868,13 @@ function makeProg68Drive(): Groove {
 
 function makeProg78Drive(): Groove {
   const grid = emptyGrid(28);
-  k(grid, 0, 1); k(grid, 6, 0.85); k(grid, 8, 0.9);
+  k(grid, 0, 1); k(grid, 6, 0.88); k(grid, 8, 0.9);
   sn(grid, 4, 0.9); sn(grid, 12, 0.95);
   driveHats(grid, 0, 14, { open: [10], skipClosed: [8] }); bell(grid, 8);
   k(grid, 14, 1); k(grid, 19, 0.85); k(grid, 22, 0.9);
   sn(grid, 18, 0.9); sn(grid, 26, 0.95); gsn(grid, 17, 23);
   driveHats(grid, 14, 14, { open: [10], ghost: [1, 3, 5, 7, 9], skipClosed: [8, 12] }); bell(grid, 22);
-  tomL(grid, 27, 0.88);
+  tomL(grid, 27, 0.9);
   return defineGroove(grid, {
     id: 'prog-78-drive', meterId: 'meter-78', name: '7/8 Prog Drive (2+2+3)', style: 'Prog rock · 7/8', bars: 2,
     description: 'A driving 2+2+3 prog groove: kick on pulses 1, 4 and 5 with a ride bell on 5 and an open hat lifting into pulse 7; bar 2 adds a 3& kick and closes with a low tom on 7&.',
@@ -885,13 +885,13 @@ function makeProg78Drive(): Groove {
 
 function makeProg78Limp322(): Groove {
   const grid = emptyGrid(28);
-  k(grid, 0, 1); k(grid, 6, 0.9); k(grid, 10, 0.85);
+  k(grid, 0, 1); k(grid, 6, 0.9); k(grid, 10, 0.88);
   sn(grid, 4, 0.9); sn(grid, 12, 0.95); gsn(grid, 3, 9, 13);
   driveHats(grid, 0, 14, { open: [12], skipClosed: [6] }); bell(grid, 6);
   k(grid, 14, 1); k(grid, 20, 0.9); k(grid, 24, 0.85);
   sn(grid, 18, 0.9); sn(grid, 26, 0.95); gsn(grid, 17, 23);
   driveHats(grid, 14, 14, { ghost: [1, 3, 5, 7, 9, 11], skipClosed: [6, 12] }); bell(grid, 20);
-  tomL(grid, 27, 0.88);
+  tomL(grid, 27, 0.9);
   return defineGroove(grid, {
     id: 'prog-78-limp-322', meterId: 'meter-78-322', name: '7/8 Prog Limp (3+2+2)', style: 'Prog rock · 7/8', bars: 2,
     description: 'A limping 3+2+2 take on 7/8: kick marks every group start (pulses 1, 4 and 6) with a ride bell on 4, snare answers on pulses 3 and 7, and ghost snares flicker on 2&, 5& and 7&.',
@@ -902,13 +902,13 @@ function makeProg78Limp322(): Groove {
 
 function makeProg98Drive(): Groove {
   const grid = emptyGrid(36);
-  k(grid, 0, 1); k(grid, 6, 0.9); k(grid, 12, 0.85); k(grid, 14, 0.85);
+  k(grid, 0, 1); k(grid, 6, 0.9); k(grid, 12, 0.9); k(grid, 14, 0.85);
   sn(grid, 4, 0.9); sn(grid, 10, 0.95); sn(grid, 16, 0.95); gsn(grid, 11, 17);
   driveHats(grid, 0, 18, { open: [16], skipClosed: [6, 12] }); bell(grid, 6, 12);
   k(grid, 18, 1); k(grid, 24, 0.9); k(grid, 30, 0.85);
   sn(grid, 22, 0.9); sn(grid, 28, 0.95); gsn(grid, 29, 31);
   driveHats(grid, 18, 18, { ghost: [1, 3, 5, 7, 9, 11, 13], skipClosed: [6, 12, 14, 16] }); bell(grid, 24, 30);
-  tomH(grid, 32, 0.82); tomH(grid, 33, 0.8); tomL(grid, 34, 0.86); tomL(grid, 35, 0.9);
+  tomH(grid, 32, 0.8); tomH(grid, 33, 0.83); tomL(grid, 34, 0.88); tomL(grid, 35, 0.93);
   return defineGroove(grid, {
     id: 'prog-98-drive', meterId: 'meter-98', name: '9/8 Prog Drive (3+3+3)', style: 'Prog rock · 9/8', bars: 2,
     description: 'A fast, purposeful 9/8 in three dotted-quarter beats: each group starts with a kick and closes with a snare, with ride bells on pulses 4 and 7. Bar 2 gives the final four 16ths to a high/high/low/low tom fill.',
@@ -925,7 +925,7 @@ function makeProg118Drive(): Groove {
   k(grid, 22, 1); k(grid, 28, 0.9); k(grid, 34, 0.9);
   sn(grid, 26, 0.9); sn(grid, 32, 0.95); sn(grid, 38, 0.95); gsn(grid, 39);
   driveHats(grid, 22, 18, { ghost: [1, 3, 5, 7, 9, 11, 13, 15, 17], skipClosed: [6, 12] }); bell(grid, 28, 34);
-  tomH(grid, 40, 0.82); tomH(grid, 41, 0.8); tomL(grid, 42, 0.86); tomL(grid, 43, 0.9);
+  tomH(grid, 40, 0.8); tomH(grid, 41, 0.83); tomL(grid, 42, 0.88); tomL(grid, 43, 0.93);
   return defineGroove(grid, {
     id: 'prog-118-drive', meterId: 'meter-118', name: '11/8 Prog Drive (3+3+3+2)', style: 'Prog rock · 11/8', bars: 2,
     description: 'The classic prog 11/8 (3+3+3+2): the three 3-pulse groups run kick–snare and the final 2-group lands kick–snare, with ride bells outlining the 3-pulse group starts. Bar 2 closes with a high/low tom fill.',
@@ -959,7 +959,7 @@ function makeProg138Drive(): Groove {
   k(grid, 26, 1); k(grid, 32, 0.9); k(grid, 38, 0.9); k(grid, 44, 0.9);
   sn(grid, 30, 0.9); sn(grid, 36, 0.95); sn(grid, 42, 0.95); gsn(grid, 37, 43);
   driveHats(grid, 26, 20, { ghost: [1, 3, 5, 7, 9, 11, 13, 15, 17, 19], skipClosed: [6, 12, 18] }); bell(grid, 32, 38, 44);
-  tomH(grid, 46, 0.82); tomH(grid, 47, 0.8); tomL(grid, 48, 0.86); tomL(grid, 49, 0.86); sn(grid, 50, 0.86); sn(grid, 51, 0.95);
+  tomH(grid, 46, 0.8); tomH(grid, 47, 0.83); tomL(grid, 48, 0.87); tomL(grid, 49, 0.89); sn(grid, 50, 0.91); sn(grid, 51, 0.95);
   return defineGroove(grid, {
     id: 'prog-138-drive', meterId: 'meter-138', name: '13/8 Prog Drive (3+3+3+4)', style: 'Prog rock · 13/8', bars: 2,
     description: 'A driving 13/8 (3+3+3+4): the three 3-pulse groups each run kick–snare with ride-bell accents, and the 4-pulse group lands kick–snare with a ghost pickup. Bar 2 finishes with a six-cell tom and snare fill.',
@@ -971,11 +971,11 @@ function makeProg138Drive(): Groove {
 function makeProg158Cascade(): Groove {
   const grid = emptyGrid(30);
   // Five dotted-quarter beats: kick 1, 3, 4, 5; snare backbeats on 2 and 4; bells on 3 and 5.
-  k(grid, 0, 1); k(grid, 12, 0.9); k(grid, 18, 0.9); k(grid, 24, 0.85);
+  k(grid, 0, 1); k(grid, 12, 0.9); k(grid, 18, 0.9); k(grid, 24, 0.9);
   sn(grid, 6, 0.9); sn(grid, 18, 0.95); gsn(grid, 11, 17, 23);
   driveHats(grid, 0, 26, { ghost: [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23], skipClosed: [12, 24] });
   bell(grid, 12, 24);
-  tomH(grid, 26, 0.82); tomH(grid, 27, 0.82); tomL(grid, 28, 0.86); tomL(grid, 29, 0.9);
+  tomH(grid, 26, 0.8); tomH(grid, 27, 0.83); tomL(grid, 28, 0.88); tomL(grid, 29, 0.93);
   return defineGroove(grid, {
     id: 'prog-158-cascade', meterId: 'meter-158', name: '15/8 Prog Cascade (3+3+3+3+3)', style: 'Prog rock · 15/8', bars: 1,
     description: 'Fifteen eighths as five dotted-quarter beats, shaped like a 5-beat prog groove: kick on beats 1, 3, 4 and 5 with snare backbeats on beats 2 and 4, ghost-note pickups at 6&, 9& and 12&, and ride bells on beats 3 and 5. The final two eighths are a high/low tom fill.',
@@ -986,9 +986,9 @@ function makeProg158Cascade(): Groove {
 
 function makeProg516Burst(): Groove {
   const grid = emptyGrid(10);
-  k(grid, 0, 1); k(grid, 2, 0.8); k(grid, 4, 0.85); sn(grid, 3, 0.9); gsn(grid, 1);
+  k(grid, 0, 1); k(grid, 2, 0.86); k(grid, 4, 0.82); sn(grid, 3, 0.9); gsn(grid, 1);
   put(grid, 0, 'hat', 'hatClosed', 0.62); put(grid, 2, 'hat', 'hatClosed', 0.52); put(grid, 1, 'hat', 'hatClosed', 0.32);
-  k(grid, 5, 1); k(grid, 7, 0.8); sn(grid, 8, 0.9); gsn(grid, 6);
+  k(grid, 5, 1); k(grid, 7, 0.86); sn(grid, 8, 0.9); gsn(grid, 6);
   put(grid, 5, 'hat', 'hatClosed', 0.62); put(grid, 7, 'hat', 'hatClosed', 0.52); put(grid, 6, 'hat', 'hatClosed', 0.32);
   tomH(grid, 9, 0.86);
   return defineGroove(grid, {
@@ -1001,10 +1001,10 @@ function makeProg516Burst(): Groove {
 
 function makeProg716Riff(): Groove {
   const grid = emptyGrid(14);
-  k(grid, 0, 1); k(grid, 2, 0.85); k(grid, 4, 0.85); sn(grid, 6, 0.92); gsn(grid, 3);
+  k(grid, 0, 1); k(grid, 2, 0.86); k(grid, 4, 0.86); sn(grid, 6, 0.92); gsn(grid, 3);
   put(grid, 0, 'hat', 'hatClosed', 0.62); put(grid, 2, 'hat', 'hatClosed', 0.52); put(grid, 4, 'hat', 'hatClosed', 0.55);
   put(grid, 1, 'hat', 'hatClosed', 0.32); put(grid, 5, 'hat', 'hatClosed', 0.32);
-  k(grid, 7, 1); k(grid, 9, 0.85); k(grid, 11, 0.85); sn(grid, 13, 0.92); gsn(grid, 10);
+  k(grid, 7, 1); k(grid, 9, 0.86); k(grid, 11, 0.86); sn(grid, 13, 0.92); gsn(grid, 10);
   put(grid, 7, 'hat', 'hatClosed', 0.62); put(grid, 9, 'hat', 'hatClosed', 0.52); put(grid, 11, 'hat', 'hatClosed', 0.55);
   put(grid, 8, 'hat', 'hatClosed', 0.32);
   tomH(grid, 12, 0.86);
@@ -1018,10 +1018,10 @@ function makeProg716Riff(): Groove {
 
 function makeProg916Odd(): Groove {
   const grid = emptyGrid(18);
-  k(grid, 0, 1); k(grid, 3, 0.85); k(grid, 6, 0.85); sn(grid, 2, 0.9); sn(grid, 5, 0.92); sn(grid, 8, 0.94); gsn(grid, 4, 7);
+  k(grid, 0, 1); k(grid, 3, 0.88); k(grid, 6, 0.88); sn(grid, 2, 0.9); sn(grid, 5, 0.92); sn(grid, 8, 0.94); gsn(grid, 4, 7);
   for (const step of [0, 3, 6]) put(grid, step, 'hat', 'hatClosed', 0.62);
   for (const step of [1, 4, 7]) put(grid, step, 'hat', 'hatClosed', 0.32);
-  k(grid, 9, 1); k(grid, 12, 0.85); k(grid, 15, 0.85); sn(grid, 11, 0.9); sn(grid, 14, 0.92); gsn(grid, 13);
+  k(grid, 9, 1); k(grid, 12, 0.88); k(grid, 15, 0.88); sn(grid, 11, 0.9); sn(grid, 14, 0.92); gsn(grid, 13);
   for (const step of [9, 12, 15]) put(grid, step, 'hat', 'hatClosed', 0.6);
   for (const step of [10, 13]) put(grid, step, 'hat', 'hatClosed', 0.32);
   tomH(grid, 16, 0.85); tomL(grid, 17, 0.9);
@@ -1035,14 +1035,14 @@ function makeProg916Odd(): Groove {
 
 function makeProg1116Riff(): Groove {
   const grid = emptyGrid(22);
-  k(grid, 0, 1); k(grid, 3, 0.85); k(grid, 6, 0.85); k(grid, 8, 0.8); k(grid, 9, 0.85);
+  k(grid, 0, 1); k(grid, 3, 0.88); k(grid, 6, 0.88); k(grid, 8, 0.8); k(grid, 9, 0.88);
   sn(grid, 2, 0.9); sn(grid, 5, 0.92); sn(grid, 10, 0.94); gsn(grid, 4, 7);
   for (const step of [0, 3, 6, 9]) put(grid, step, 'hat', 'hatClosed', 0.62);
   for (const step of [1, 4, 7]) put(grid, step, 'hat', 'hatClosed', 0.32);
-  k(grid, 11, 1); k(grid, 14, 0.85); k(grid, 17, 0.85); sn(grid, 13, 0.9); sn(grid, 16, 0.92); gsn(grid, 15, 18);
+  k(grid, 11, 1); k(grid, 14, 0.88); k(grid, 17, 0.88); sn(grid, 13, 0.9); sn(grid, 16, 0.92); gsn(grid, 15, 18);
   for (const step of [11, 14, 17]) put(grid, step, 'hat', 'hatClosed', 0.6);
   for (const step of [12, 15]) put(grid, step, 'hat', 'hatClosed', 0.32);
-  tomH(grid, 19, 0.84); tomH(grid, 20, 0.82); tomL(grid, 21, 0.9);
+  tomH(grid, 19, 0.82); tomH(grid, 20, 0.84); tomL(grid, 21, 0.93);
   return defineGroove(grid, {
     id: 'prog-1116-riff', meterId: 'meter-1116', name: '11/16 Prog Riff (3+3+3+2)', style: 'Prog rock · 11/16', bars: 2,
     description: 'An eleven-16th riff grouped 3+3+3+2: kick follows the 3+3+3 spine, adds a push on 9, and lands on 10. Bar 2 ends with high toms and a low tom.',
@@ -1053,15 +1053,15 @@ function makeProg1116Riff(): Groove {
 
 function makeProg1316Riff(): Groove {
   const grid = emptyGrid(26);
-  k(grid, 0, 1); k(grid, 3, 0.85); k(grid, 6, 0.85); k(grid, 9, 0.85); k(grid, 12, 0.85);
+  k(grid, 0, 1); k(grid, 3, 0.88); k(grid, 6, 0.88); k(grid, 9, 0.88); k(grid, 12, 0.86);
   sn(grid, 2, 0.9); sn(grid, 5, 0.92); sn(grid, 8, 0.94); sn(grid, 11, 0.94); gsn(grid, 10);
   for (const step of [0, 3, 6, 9, 12]) put(grid, step, 'hat', 'hatClosed', 0.62);
   for (const step of [1, 4, 7, 10]) put(grid, step, 'hat', 'hatClosed', 0.32);
-  k(grid, 13, 1); k(grid, 16, 0.85); k(grid, 19, 0.85); k(grid, 22, 0.85);
+  k(grid, 13, 1); k(grid, 16, 0.88); k(grid, 19, 0.88); k(grid, 22, 0.88);
   sn(grid, 15, 0.9); sn(grid, 18, 0.92); sn(grid, 21, 0.94); gsn(grid, 20);
   for (const step of [13, 16, 19, 22]) put(grid, step, 'hat', 'hatClosed', 0.6);
   for (const step of [14, 17, 20]) put(grid, step, 'hat', 'hatClosed', 0.32);
-  tomH(grid, 23, 0.84); tomH(grid, 24, 0.84); tomL(grid, 25, 0.92);
+  tomH(grid, 23, 0.82); tomH(grid, 24, 0.85); tomL(grid, 25, 0.93);
   return defineGroove(grid, {
     id: 'prog-1316-riff', meterId: 'meter-1316', name: '13/16 Prog Riff (3+3+3+4)', style: 'Prog rock · 13/16', bars: 2,
     description: 'A thirteen-16th riff grouped 3+3+3+4: three quick kick–snare waves lead into a four-16th group. Bar 2 turns the final three 16ths into a high/high/low tom fill.',
@@ -1072,13 +1072,13 @@ function makeProg1316Riff(): Groove {
 
 function makeProg1516Drive(): Groove {
   const grid = emptyGrid(30);
-  k(grid, 0, 1); k(grid, 4, 0.85); k(grid, 8, 0.85); k(grid, 12, 0.85); k(grid, 14, 0.8);
+  k(grid, 0, 1); k(grid, 4, 0.88); k(grid, 8, 0.88); k(grid, 12, 0.88); k(grid, 14, 0.84);
   sn(grid, 2, 0.9); sn(grid, 10, 0.94); sn(grid, 14, 0.94); gsn(grid, 6);
   driveHats(grid, 0, 14, { ghost: [1, 3, 5, 7, 9, 11, 13] }); put(grid, 14, 'hat', 'hatClosed', 0.62);
-  k(grid, 15, 1); k(grid, 19, 0.85); k(grid, 23, 0.85);
+  k(grid, 15, 1); k(grid, 19, 0.88); k(grid, 23, 0.88);
   sn(grid, 17, 0.9); sn(grid, 25, 0.94); gsn(grid, 21);
   driveHats(grid, 15, 12, { ghost: [1, 3, 5, 7, 9, 11] });
-  tomH(grid, 27, 0.84); tomH(grid, 28, 0.84); tomL(grid, 29, 0.92);
+  tomH(grid, 27, 0.82); tomH(grid, 28, 0.86); tomL(grid, 29, 0.94);
   return defineGroove(grid, {
     id: 'prog-1516-drive', meterId: 'meter-1516', name: '15/16 Prog Drive (4+4+4+3)', style: 'Prog rock · 15/16', bars: 2,
     description: 'Three straight groups of four 16ths clipped by a final group of three (4+4+4+3), with 8th hats and ghost 16ths. Bar 2 turns the final three 16ths into a high/high/low tom fill.',
@@ -1089,15 +1089,15 @@ function makeProg1516Drive(): Groove {
 
 function makeProg1716Riff(): Groove {
   const grid = emptyGrid(34);
-  k(grid, 0, 1); k(grid, 4, 0.85); k(grid, 8, 0.85); k(grid, 12, 0.85); k(grid, 16, 0.85);
+  k(grid, 0, 1); k(grid, 4, 0.88); k(grid, 8, 0.88); k(grid, 12, 0.88); k(grid, 16, 0.9);
   sn(grid, 2, 0.9); sn(grid, 6, 0.92); sn(grid, 10, 0.94); sn(grid, 14, 0.94); gsn(grid, 15);
   for (const step of [0, 2, 4, 6, 8, 10, 12, 14, 16]) put(grid, step, 'hat', 'hatClosed', step % 4 === 0 ? 0.64 : 0.52);
   for (const step of [1, 3, 5, 7, 9, 11, 13, 15]) put(grid, step, 'hat', 'hatClosed', 0.32);
-  k(grid, 17, 1); k(grid, 21, 0.85); k(grid, 25, 0.85); k(grid, 29, 0.85);
+  k(grid, 17, 1); k(grid, 21, 0.88); k(grid, 25, 0.88); k(grid, 29, 0.88);
   sn(grid, 19, 0.9); sn(grid, 23, 0.92); sn(grid, 27, 0.94); gsn(grid, 30);
   for (const step of [17, 19, 21, 23, 25, 27, 29]) put(grid, step, 'hat', 'hatClosed', step % 4 === 0 ? 0.6 : 0.52);
   for (const step of [18, 20, 22, 24, 26, 28]) put(grid, step, 'hat', 'hatClosed', 0.32);
-  tomH(grid, 31, 0.84); tomH(grid, 32, 0.84); tomL(grid, 33, 0.92);
+  tomH(grid, 31, 0.82); tomH(grid, 32, 0.86); tomL(grid, 33, 0.94);
   return defineGroove(grid, {
     id: 'prog-1716-riff', meterId: 'meter-1716', name: '17/16 Prog Riff (4+4+4+5)', style: 'Prog rock · 17/16', bars: 2,
     description: 'A seventeen-16th showpiece grouped 4+4+4+5: kick lands on every group start plus the final 16th, while snare answers on 3, 7, 11 and 15, over 8th hats with ghost 16ths. Bar 2 repeats the first three groups and closes with a three-16th tom fill (15–17) inside the final five-16th group.',

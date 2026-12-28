@@ -249,6 +249,7 @@ export function renderDrumSheetSvg(meter: Meter, groove: Groove, bpm: number): s
     const baseParts: string[] = [];
     const stemParts: string[] = [];
     const restParts: string[] = [];
+    const accentParts: string[] = [];
     const noteParts: string[] = [];
 
     const hitsAt = (local: number): Groove['hitsByStep'][number] => {
@@ -387,6 +388,10 @@ export function renderDrumSheetSvg(meter: Meter, groove: Groove, bpm: number): s
 
         for (const column of columns) {
           const globalStep = barStart + column.local;
+          // Standard Western accent mark above the top note of strongly accented beats (velocity 0.92+).
+          if (column.hits.some((hit) => hit.velocity >= 0.92)) {
+            accentParts.push(`<text class="sheet-accent" x="${fmt(column.x)}" y="${fmt(column.minY - 8)}" text-anchor="middle">&gt;</text>`);
+          }
           const slotCounts = new Map<number, number>();
           for (const hit of column.hits) {
             const slot = notationFor(hit.voice).slot;
@@ -420,7 +425,7 @@ export function renderDrumSheetSvg(meter: Meter, groove: Groove, bpm: number): s
     }
 
     systems.push(
-      `<g class="sheet-system" data-bar="${bar + 1}">${baseParts.join('')}${restParts.join('')}${stemParts.join('')}${noteParts.join('')}</g>`,
+      `<g class="sheet-system" data-bar="${bar + 1}">${baseParts.join('')}${restParts.join('')}${stemParts.join('')}${accentParts.join('')}${noteParts.join('')}</g>`,
     );
   }
 
@@ -455,6 +460,6 @@ export function renderDrumSheetHtml(meter: Meter, groove: Groove, bpm: number): 
       <ul class="sheet-legend" aria-label="Notation key">${legend || '<li class="sheet-legend-empty">No hits in this phrase yet.</li>'}</ul>
     </div>
     <div class="sheet-scroll" role="region" aria-label="Drum notation sheet. Scroll horizontally to reach all steps." tabindex="0">${renderDrumSheetSvg(meter, groove, bpm)}</div>
-    <p class="sheet-footnote">Percussion clef. Ghost notes are in parentheses; an open hi-hat has an <strong>o</strong> above it; the ride bell is a diamond. Switch back to Sequencer to edit hits.</p>
+    <p class="sheet-footnote">Percussion clef. Ghost notes are in parentheses; strongly accented beats carry an accent mark (&gt;); an open hi-hat has an <strong>o</strong> above it; the ride bell is a diamond. Switch back to Sequencer to edit hits.</p>
   `;
 }
