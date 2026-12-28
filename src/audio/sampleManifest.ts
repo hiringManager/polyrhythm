@@ -3,7 +3,7 @@
  * Converted WAVs are derivatives under the same licence; see THIRD_PARTY_NOTICES.md. */
 import type { SampleVariantDef } from '../types';
 
-export const SAMPLE_KIT_VERSION = 'avl-red-zeppelin-cc-by-sa-v2';
+export const SAMPLE_KIT_VERSION = 'avl-red-zeppelin-cc-by-sa-v3';
 
 export const SAMPLE_VARIANTS: Record<string, SampleVariantDef> = {
   "kick": {
@@ -288,35 +288,35 @@ export const SAMPLE_VARIANTS: Record<string, SampleVariantDef> = {
         {
           "rr": 0,
           "file": "samples/kit/crash_v1.wav",
-          "seconds": 2.0
+          "seconds": 3.0
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/crash_v2.wav",
-          "seconds": 2.0
+          "seconds": 3.0
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/crash_v3.wav",
-          "seconds": 2.0
+          "seconds": 3.0
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/crash_v4.wav",
-          "seconds": 2.0
+          "seconds": 3.0
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/crash_v5.wav",
-          "seconds": 2.0
+          "seconds": 3.0
         }
       ]
     ]
@@ -326,42 +326,42 @@ export const SAMPLE_VARIANTS: Record<string, SampleVariantDef> = {
     "lane": "cymbal",
     "label": "Ride cymbal",
     "family": "AVL Drumkits - Red Zeppelin",
-    "gain": 1.0,
+    "gain": 0.88,
     "chokeGroup": null,
     "layers": [
       [
         {
           "rr": 0,
           "file": "samples/kit/ride_v1.wav",
-          "seconds": 2.4
+          "seconds": 1.468
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/ride_v2.wav",
-          "seconds": 2.4
+          "seconds": 1.495
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/ride_v3.wav",
-          "seconds": 2.4
+          "seconds": 1.8
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/ride_v4.wav",
-          "seconds": 2.4
+          "seconds": 1.8
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/ride_v5.wav",
-          "seconds": 2.4
+          "seconds": 1.8
         }
       ]
     ]
@@ -371,42 +371,42 @@ export const SAMPLE_VARIANTS: Record<string, SampleVariantDef> = {
     "lane": "cymbal",
     "label": "Ride bell",
     "family": "AVL Drumkits - Red Zeppelin",
-    "gain": 1.0,
+    "gain": 0.84,
     "chokeGroup": null,
     "layers": [
       [
         {
           "rr": 0,
           "file": "samples/kit/rideBell_v1.wav",
-          "seconds": 1.8
+          "seconds": 0.947
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/rideBell_v2.wav",
-          "seconds": 1.8
+          "seconds": 1.4
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/rideBell_v3.wav",
-          "seconds": 1.8
+          "seconds": 1.4
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/rideBell_v4.wav",
-          "seconds": 1.8
+          "seconds": 1.4
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/rideBell_v5.wav",
-          "seconds": 1.8
+          "seconds": 1.4
         }
       ]
     ]

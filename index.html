@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#12110f" />
     <meta
       name="description"
-      content="Offline fusion and prog rock drum studio: 27 multi-bar grooves across 24 time signatures, a five-layer sampled acoustic drum kit, one global tempo, an optional polyrhythm generator and practice drone, and JSON/MIDI export."
+      content="Offline fusion and prog rock drum studio: 27 multi-bar grooves across 24 time signatures, a five-layer sampled acoustic drum kit, one global tempo, global swing, an optional polyrhythm generator and practice drone."
     />
     <title>Polyrhythm — Prog &amp; Fusion Drum Studio</title>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -103,6 +103,24 @@
 
           <div id="groove-info" class="groove-info"></div>
 
+          <details id="poly-section" class="edit-panel poly-panel">
+            <summary><span>Polyrhythm</span><span id="poly-badge" class="panel-badge">Off</span></summary>
+            <div class="edit-body">
+              <div class="inline-controls">
+                <label class="visually-hidden" for="ratio-select">Polyrhythm setting</label>
+                <select id="ratio-select"></select>
+                <button id="ratio-build" class="btn btn-small" type="button">Build</button>
+              </div>
+              <p id="ratio-hint" class="field-hint">No polyrhythm — straight time signatures only. Pick a ratio and press Build to switch.</p>
+              <div id="custom-ratio" class="custom-ratio">
+                <label for="ratio-a">A <input id="ratio-a" type="number" min="2" max="8" step="1" value="3" /></label>
+                <span class="ratio-colon">:</span>
+                <label for="ratio-b">B <input id="ratio-b" type="number" min="2" max="8" step="1" value="4" /></label>
+                <button id="ratio-custom-build" class="btn btn-small" type="button">Build A:B</button>
+              </div>
+            </div>
+          </details>
+
           <div class="grid-toolbar">
             <p id="grid-help" class="grid-help">Each column is one grid step. Dim cells are ghost notes.</p>
             <div class="grid-toolbar-actions">
@@ -165,24 +183,6 @@
               </div>
             </div>
           </details>
-
-          <details id="poly-section" class="edit-panel">
-            <summary><span>Polyrhythm</span><span id="poly-badge" class="panel-badge">Off</span></summary>
-            <div class="edit-body">
-              <div class="inline-controls">
-                <label class="visually-hidden" for="ratio-select">Polyrhythm setting</label>
-                <select id="ratio-select"></select>
-                <button id="ratio-build" class="btn btn-small" type="button">Build</button>
-              </div>
-              <p id="ratio-hint" class="field-hint">No polyrhythm — straight time signatures only. Pick a ratio and press Build to switch.</p>
-              <div id="custom-ratio" class="custom-ratio">
-                <label for="ratio-a">A <input id="ratio-a" type="number" min="2" max="8" step="1" value="3" /></label>
-                <span class="ratio-colon">:</span>
-                <label for="ratio-b">B <input id="ratio-b" type="number" min="2" max="8" step="1" value="4" /></label>
-                <button id="ratio-custom-build" class="btn btn-small" type="button">Build A:B</button>
-              </div>
-            </div>
-          </details>
         </section>
 
         <aside class="side-stack">
@@ -223,25 +223,6 @@
               <p id="drone-readout" class="drone-readout"></p>
             </div>
           </details>
-
-          <section class="panel project-panel" aria-labelledby="project-title">
-            <header class="panel-head">
-              <div>
-                <h2 id="project-title">Project</h2>
-                <p class="panel-sub">Save, share or move the current groove.</p>
-              </div>
-            </header>
-            <div class="project-actions">
-              <button id="export-json-btn" class="btn btn-small" type="button">Export JSON</button>
-              <button id="import-json-btn" class="btn btn-small" type="button">Import JSON</button>
-              <button id="export-midi-btn" class="btn btn-small btn-primary" type="button">Export MIDI</button>
-              <input id="import-file" class="visually-hidden" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" />
-            </div>
-            <p class="field-hint">
-              JSON stores the whole studio state. MIDI exports the current phrase as a format-0 file at 24 PPQN with tempo, time signature, velocities and note lengths.
-            </p>
-            <p class="credit">Drum samples: AVL Drumkits — Red Zeppelin by Glen MacArthur (CC-BY-SA 3.0). Converted WAVs are derivatives under the same licence; see THIRD_PARTY_NOTICES.md.</p>
-          </section>
         </aside>
       </main>
 
@@ -250,6 +231,7 @@
         <span>25 ms scheduler / 100 ms lookahead</span>
         <span>Space: play / pause (outside a control)</span>
         <span>Works offline</span>
+        <p class="footer-credit">Drum samples: AVL Drumkits — Red Zeppelin by Glen MacArthur (CC-BY-SA 3.0). Converted WAVs are derivatives under the same licence; see THIRD_PARTY_NOTICES.md.</p>
       </footer>
     </div>
 

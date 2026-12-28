@@ -38,13 +38,7 @@ import {
   swingGapSeconds,
   wasMeterCustomised,
 } from './audio/presets';
-import {
-  buildMidiFile,
-  createDefaultStudioState,
-  parseProjectFile,
-  parseStoredStudio,
-  serializeProject,
-} from './io';
+import { createDefaultStudioState, parseStoredStudio } from './io';
 import { renderDrumSheetHtml } from './sheet';
 import {
   LANE_IDS,
@@ -53,7 +47,6 @@ import {
   type EngineStatus,
   type Groove,
   type GrooveHit,
-  type ImportedProject,
   type LaneId,
   type Meter,
   type PersistedStudioState,
@@ -156,10 +149,6 @@ const droneDuck = byId<HTMLInputElement>('drone-duck');
 const droneDuckOutput = byId<HTMLOutputElement>('drone-duck-output');
 const droneReadout = byId<HTMLParagraphElement>('drone-readout');
 
-const exportJsonBtn = byId<HTMLButtonElement>('export-json-btn');
-const importJsonBtn = byId<HTMLButtonElement>('import-json-btn');
-const exportMidiBtn = byId<HTMLButtonElement>('export-midi-btn');
-const importFile = byId<HTMLInputElement>('import-file');
 const toastEl = byId<HTMLDivElement>('toast');
 
 /* ------------------------------------------------------------------ */
@@ -233,11 +222,6 @@ function showToast(message: string, kind: 'info' | 'success' | 'error' = 'info')
     toastEl.classList.remove('is-visible');
     toastTimer = null;
   }, kind === 'error' ? 5200 : 3200);
-}
-
-function slugify(value: string): string {
-  const slug = value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
-  return slug || 'polyrhythm';
 }
 
 /* ------------------------------------------------------------------ */
@@ -1176,72 +1160,6 @@ function updatePlayingReadout(step: number, cycle: number): void {
 }
 
 /* ------------------------------------------------------------------ */
-/* Downloads & import                                                 */
-/* ------------------------------------------------------------------ */
-
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.rel = 'noopener';
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
-function studioSnapshot(): PersistedStudioState {
-  return deepClone(studio);
-}
-
-function exportProjectJson(): void {
-  saveStateNow();
-  const json = serializeProject(studioSnapshot());
-  const filename = `polyrhythm-${slugify(`${studio.meter.metricLabel}-${studio.groove.name}`)}-${studio.bpm}bpm.json`;
-  downloadBlob(new Blob([json], { type: 'application/json' }), filename);
-  showToast('Project JSON exported.', 'success');
-}
-
-function exportMidi(): void {
-  try {
-    const bytes = buildMidiFile(studio.meter, studio.groove, { bpm: studio.bpm, swing: studio.swing });
-    const filename = `polyrhythm-${slugify(`${studio.meter.metricLabel}-${studio.groove.name}`)}-${studio.bpm}bpm.mid`;
-    downloadBlob(new Blob([bytes as BlobPart], { type: 'audio/midi' }), filename);
-    showToast(`MIDI exported: ${studio.groove.bars}-bar phrase, ${grooveLength(studio.groove) * stepTicks(studio.meter)} ticks at ${PPQN} PPQN.`, 'success');
-  } catch (error) {
-    showToast(error instanceof Error ? error.message : 'Could not export MIDI.', 'error');
-  }
-}
-
-function applyImportedProject(imported: ImportedProject): void {
-  studio = imported.studio;
-  saveStateNow();
-  rememberStraightSelection();
-  syncEngineDrone();
-  syncEnginePattern();
-  resetPlayheadTracking();
-  syncAllFromState();
-  syncPlayButton();
-  if (engine.transportState === 'paused') setProgressScale(0);
-  showToast(`Imported “${studio.groove.name}” on ${studio.meter.name} at ${studio.bpm} BPM.`, 'success');
-}
-
-async function handleImportFile(file: File): Promise<void> {
-  if (file.size > 4 * 1024 * 1024) {
-    showToast('That JSON file is larger than 4 MB; refusing to import it.', 'error');
-    return;
-  }
-  try {
-    const imported = parseProjectFile(await file.text());
-    applyImportedProject(imported);
-  } catch (error) {
-    showToast(error instanceof Error ? error.message : 'Could not import that JSON file.', 'error');
-  }
-}
-
-/* ------------------------------------------------------------------ */
 /* Transport                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -1566,19 +1484,6 @@ function wireEvents(): void {
   bindDroneSlider(droneBrightness, 'brightness', 1);
   bindDroneSlider(droneLfo, 'lfoDepth', 1);
   bindDroneSlider(droneDuck, 'duckDepth', 0.6);
-
-  // Export / import
-  exportJsonBtn.addEventListener('click', exportProjectJson);
-  exportMidiBtn.addEventListener('click', exportMidi);
-  importJsonBtn.addEventListener('click', () => {
-    importFile.value = '';
-    importFile.click();
-  });
-  importFile.addEventListener('change', () => {
-    const file = importFile.files?.[0];
-    if (file) void handleImportFile(file);
-    importFile.value = '';
-  });
 
   // Space toggles transport when focus is not inside a control that uses Space itself.
   window.addEventListener('keydown', (event) => {

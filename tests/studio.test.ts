@@ -660,7 +660,8 @@ describe('sampled drum kit: AVL Drumkits Red Zeppelin', () => {
       expect(variant.id, voice).toBe(voice);
       expect(variant.lane, voice).toBe(VOICE_INFO[voice].lane);
       expect(variant.family, voice).toBe('AVL Drumkits - Red Zeppelin');
-      expect(variant.gain, voice).toBe(1);
+      expect(variant.gain, voice).toBeGreaterThan(0);
+      expect(variant.gain, voice).toBeLessThanOrEqual(1);
       expect(variant.layers, voice).toHaveLength(5);
       expect(variant.chokeGroup === 'hat', voice).toBe(['hatClosed', 'hatOpen', 'hatPedal'].includes(voice));
       const files: string[] = [];
@@ -730,11 +731,21 @@ describe('sampled drum kit: AVL Drumkits Red Zeppelin', () => {
     // Retired folders from earlier builds stay gone.
     expect(fs.existsSync(path.join(publicDir, 'samples', 'kits'))).toBe(false);
     expect(fs.existsSync(path.join(publicDir, 'samples', 'tabla'))).toBe(false);
-    // Crash is the tighter 16-inch Sabian AA crash, trimmed to 2.0 s (short sustain).
-    const crashSeconds = SAMPLE_VARIANTS.crash.layers.flat().map((entry) => entry.seconds);
-    expect(crashSeconds).toHaveLength(5);
-    expect(Math.max(...crashSeconds)).toBeLessThanOrEqual(2.0);
-    expect(Math.min(...crashSeconds)).toBeGreaterThan(1.8);
+    // Default ride and ride bell are the shorter, smoother Sabian AAX 20-inch pair (1.8 s / 1.4 s caps)
+    // with modest voice trims so they do not dominate the kit; crash stays the Zildjian A 20-inch (3.0 s).
+    const secondsOf = (voice: VoiceId) => SAMPLE_VARIANTS[voice].layers.flat().map((entry) => entry.seconds);
+    const rideSeconds = secondsOf('ride');
+    expect(rideSeconds).toHaveLength(5);
+    expect(Math.max(...rideSeconds)).toBeLessThanOrEqual(1.8);
+    expect(Math.min(...rideSeconds)).toBeGreaterThanOrEqual(1.4);
+    const bellSeconds = secondsOf('rideBell');
+    expect(bellSeconds).toHaveLength(5);
+    expect(Math.max(...bellSeconds)).toBeLessThanOrEqual(1.4);
+    expect(Math.min(...bellSeconds)).toBeGreaterThanOrEqual(0.9);
+    expect(Math.max(...secondsOf('crash'))).toBeLessThanOrEqual(3.0);
+    expect(SAMPLE_VARIANTS.ride.gain).toBeCloseTo(0.88, 10);
+    expect(SAMPLE_VARIANTS.rideBell.gain).toBeCloseTo(0.84, 10);
+    expect(SAMPLE_VARIANTS.kick.gain).toBe(1);
     const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, 'samples', 'manifest.json'), 'utf8')) as {
       version: string;
       name: string;
@@ -1075,6 +1086,23 @@ describe('global swing, simplified pattern info and pattern editor', () => {
     expect(html).toContain('id="swing-slider"');
     expect(html).toContain('min="50" max="75"');
     expect(html.indexOf('id="swing-slider"')).toBeLessThan(html.indexOf('id="grid-scroll"'));
+    // Polyrhythm sits directly above the sequencer toolbar/grid; the old Project/JSON/MIDI panel is gone.
+    expect(html.indexOf('id="groove-info"')).toBeLessThan(html.indexOf('id="poly-section"'));
+    expect(html.indexOf('id="poly-section"')).toBeLessThan(html.indexOf('class="grid-toolbar"'));
+    expect(html.indexOf('class="grid-toolbar"')).toBeLessThan(html.indexOf('id="grid-scroll"'));
+    expect(html).not.toContain('project-panel');
+    expect(html).not.toContain('project-title');
+    expect(html).not.toContain('export-json-btn');
+    expect(html).not.toContain('import-json-btn');
+    expect(html).not.toContain('export-midi-btn');
+    expect(html).not.toContain('import-file');
+    expect(html).toContain('class="footer-credit"');
+    expect(html).toMatch(/class="footer-credit">[^<]*AVL Drumkits[^<]*Glen MacArthur[^<]*CC-BY-SA 3\.0/);
+    expect(mainSource).not.toContain('exportProjectJson');
+    expect(mainSource).not.toContain('exportMidi');
+    expect(mainSource).not.toContain('handleImportFile');
+    expect(mainSource).not.toContain('downloadBlob');
+    expect(mainSource).not.toContain('applyImportedProject');
     expect(html).not.toContain('id="editor-name"');
     expect(html).toContain('Groups in pulses');
     expect(html).toContain('Pulse note');

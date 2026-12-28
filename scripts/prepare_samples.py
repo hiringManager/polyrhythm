@@ -36,7 +36,7 @@ CACHE_DIR = Path(os.environ.get("AVL_SAMPLE_CACHE", Path(tempfile.gettempdir()) 
 PINNED_COMMIT = "b06cb2c27359cbc68a830a82bddced05bd73d1a0"
 SAMPLE_BASE = f"https://raw.githubusercontent.com/studiorack/avl-drumkits/{PINNED_COMMIT}/Samples/"
 SAMPLE_RATE = 44100
-SAMPLE_KIT_VERSION = "avl-red-zeppelin-cc-by-sa-v2"
+SAMPLE_KIT_VERSION = "avl-red-zeppelin-cc-by-sa-v3"
 FAMILY = "AVL Drumkits - Red Zeppelin"
 COMMON_GAIN = 0.95
 
@@ -50,6 +50,7 @@ class VoiceSpec:
     choke_group: str | None
     max_seconds: float
     fade_out_ms: float
+    gain: float = 1.0
 
 
 VOICES: list[VoiceSpec] = [
@@ -59,9 +60,9 @@ VOICES: list[VoiceSpec] = [
     VoiceSpec("hatClosed", "hat", "Closed hi-hat", "42-SabianRockHatClosed", "hat", 0.35, 25.0),
     VoiceSpec("hatOpen", "hat", "Open hi-hat", "46-SabianRockHatSemiOpen", "hat", 0.65, 140.0),
     VoiceSpec("hatPedal", "hat", "Pedal hi-hat", "44-SabianRockHatPedal", "hat", 0.35, 25.0),
-    VoiceSpec("crash", "cymbal", "Crash cymbal", "49-SabianAA16Crash", None, 2.0, 350.0),
-    VoiceSpec("ride", "cymbal", "Ride cymbal", "51-ZildjianA24Ride", None, 2.4, 300.0),
-    VoiceSpec("rideBell", "cymbal", "Ride bell", "53-ZildjianA24RideBell", None, 1.8, 300.0),
+    VoiceSpec("crash", "cymbal", "Crash cymbal", "49-ZildjianA20Crash", None, 3.0, 500.0),
+    VoiceSpec("ride", "cymbal", "Ride cymbal", "51-SabianAAX20Ride", None, 1.8, 320.0, 0.88),
+    VoiceSpec("rideBell", "cymbal", "Ride bell", "53-SabianAAX20RideBell", None, 1.4, 260.0, 0.84),
     VoiceSpec("highTom", "toms", "High tom", "45-Ludwig14Tom", None, 0.95, 60.0),
     VoiceSpec("lowTom", "toms", "Low tom", "43-Ludwig18FloorTom", None, 1.15, 70.0),
     VoiceSpec("tambourine", "perc", "Tambourine", "54-Tambourine", None, 0.50, 40.0),
@@ -154,7 +155,7 @@ def main() -> int:
             "lane": spec.lane,
             "label": spec.label,
             "family": FAMILY,
-            "gain": 1.0,
+            "gain": spec.gain,
             "chokeGroup": spec.choke_group,
             "layers": layers_out,
         })

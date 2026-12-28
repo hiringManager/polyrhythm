@@ -748,14 +748,13 @@ input::placeholder {
 
 .side-stack {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-items: start;
   min-width: 0;
 }
 
-.drone-panel,
-.project-panel {
+.drone-panel {
   padding: 0;
 }
 
@@ -1415,6 +1414,19 @@ input::placeholder {
   border-top: 1px solid var(--rule);
 }
 
+.poly-panel {
+  margin: 0 0 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.poly-panel summary {
+  padding-top: 8px;
+}
+
+.poly-panel .edit-body {
+  padding-bottom: 10px;
+}
+
 .edit-panel summary,
 .drone-panel summary {
   display: flex;
@@ -1703,31 +1715,6 @@ input::placeholder {
   text-transform: uppercase;
 }
 
-/* ---------- Project panel ---------- */
-
-.project-panel {
-  padding: 16px 18px;
-}
-
-.project-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.project-panel .field-hint {
-  margin: 0 0 10px;
-}
-
-.credit {
-  margin: 0;
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  line-height: 1.5;
-}
-
 /* ---------- Footer, toast, noscript ---------- */
 
 .footer {
@@ -1741,6 +1728,13 @@ input::placeholder {
   font-family: var(--font-mono);
   font-size: 9.5px;
   letter-spacing: 0.03em;
+}
+
+.footer-credit {
+  flex: 1 1 100%;
+  margin: 4px 0 0;
+  color: var(--faint);
+  line-height: 1.5;
 }
 
 .toast {

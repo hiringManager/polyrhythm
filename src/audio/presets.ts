@@ -357,7 +357,7 @@ export function makePolyrhythmGroove(meter: Meter): Groove {
     addHit(grid, step, 'kick', 'kick', apexSteps.includes(step) ? 1 : 0.86);
   }
   for (const step of snareSteps) addHit(grid, step, 'snare', 'snare', 0.9);
-  for (const step of apexSteps) addHit(grid, step, 'cymbal', 'rideBell', 0.62);
+  for (const step of apexSteps) addHit(grid, step, 'cymbal', 'rideBell', 0.58);
   const subdivision = meter.subdivision;
   const apexSet = new Set(apexSteps);
   for (let step = 0; step < meter.stepsPerCycle; step += 1) {
@@ -418,7 +418,7 @@ function gsn(grid: Grid, ...steps: number[]): void {
 
 /** Ride-bell accent replacing the closed hat at that step (callers pass skipClosed for the hat slice). */
 function bell(grid: Grid, ...steps: number[]): void {
-  for (const step of steps) put(grid, step, 'cymbal', 'rideBell', 0.64);
+  for (const step of steps) put(grid, step, 'cymbal', 'rideBell', 0.58);
 }
 
 function tomH(grid: Grid, step: number, velocity = 0.82): void {
