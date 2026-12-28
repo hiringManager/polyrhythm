@@ -12,11 +12,11 @@ npm run build     # type-check + static build into dist/
 npm run preview   # serve the production build at http://127.0.0.1:4173
 ```
 
-Open the page and press **Play**. The first gesture loads the local kit (70 small WAVs, about 5.6 MB) and playback starts as soon as decoding finishes. Pick a phrase from the **Time signature & groove** menu (one grouped list; the only choices inside a time signature are its phrases, so 4/4 offers three and most odd meters offer their one authored phrase); the default is the two-bar 4/4 Fusion Pocket at 100 BPM.
+Open the page and press **Play**. The first gesture loads the local kit (70 small WAVs, about 5.5 MB) and playback starts as soon as decoding finishes. Pick a phrase from the **Time signature & groove** menu (one grouped list; the only choices inside a time signature are its phrases, so 4/4 offers three and most odd meters offer their one authored phrase); the default is the two-bar 4/4 Fusion Pocket at 100 BPM.
 
 ## Design principles
 
-- **Real, well-recorded samples.** The kit is the AVL Drumkits Red Zeppelin rock kit: Ludwig 26" kick, Porkpie snare, sidestick, Ludwig 14" tom and 18" floor tom, Sabian Rock hats, Zildjian A 20" crash, Zildjian A 24" ride and bell, tambourine, cowbell and hand clap. Every voice keeps all **five velocity layers** exactly as recorded; no round-robin or artificial reverb is baked in.
+- **Real, well-recorded samples.** The kit is the AVL Drumkits Red Zeppelin rock kit: Ludwig 26" kick, Porkpie snare, sidestick, Ludwig 14" tom and 18" floor tom, Sabian Rock hats, Sabian AA 16" crash (the tighter crash from the same library, trimmed to 2.0 s so it does not wash over the next bars), Zildjian A 24" ride and bell, tambourine, cowbell and hand clap. Every voice keeps all **five velocity layers** as recorded; no round-robin or artificial reverb is baked in.
 - **No accent processing.** There are no pitch envelopes, filter sweeps, decay cuts or accent modes. A hit's authored velocity (0.05–1) selects the recorded velocity layer and applies a small 70–100% gain trim. Ghost notes are simply quieter layers; backbeats are louder layers.
 - **One global tempo.** BPM is a single studio setting, persisted and shared by every groove and meter. Switching groove, switching meter, building a polyrhythm or editing a pattern never changes it. Only the tempo controls (slider, number, −/+, Tap) change tempo, inside the single 40–220 range.
 - **Multi-bar phrases, not one-bar loops.** Almost every groove is a two-bar phrase with a real fill or variation in bar 2. 9/4 and 15/8 are long single-bar phrases with the fill written in.
@@ -35,7 +35,7 @@ Open the page and press **Play**. The first gesture loads the local kit (70 smal
 
 ## Swing
 
-- The **Swing** slider sits in the top transport next to Tempo: **50–75%**, default **50% (Straight)**, with a short feel label (Light swing / Triplet swing at 62–69% / Heavy swing at 70%+).
+- The **Swing** slider sits in the top transport next to Tempo: **50–75%**, default **50% shown as Swing Off / “No swing”** (straight time), with a short feel label when moved (Light swing / Triplet swing at 62–69% / Heavy swing at 70%+).
 - Swing pairs adjacent grid steps inside each bar (steps 0–1, 2–3, …). At ratio `swing / 100`, the first step of a pair owns `2 × step × ratio` and the second owns the remainder, so every pair still lasts exactly two straight steps and the phrase/bar length never changes. At 66% a pair splits roughly 2:1 (triplet swing).
 - Pairing resets at each bar line so bar downbeats are never delayed, and odd-length bars (the 5/16–17/16 riff meters) leave their last unpaired 16th straight.
 - Changing swing while playing applies from the next unscheduled step; BPM and the playhead/counter stay locked to the swung audio timestamps. Swing is saved in the studio state, included in project JSON, and shifts odd-16th onsets in MIDI export (clamped to whole 24-PPQN ticks; default straight).
@@ -113,13 +113,13 @@ The kit is **AVL Drumkits “Red Zeppelin”** (5-piece) by **Glen MacArthur**, 
 | `snare` | Porkpie snare | `38-PorkpieSnare-1…5.flac` | 5 |
 | `crossStick` | Sidestick | `37-Sidestick2-1…5.flac` | 5 |
 | `hatClosed` / `hatOpen` / `hatPedal` | Sabian Rock hats (closed / semi-open / pedal) | `42-…`, `46-…`, `44-…` | 5 each |
-| `crash` | Zildjian A 20" crash | `49-ZildjianA20Crash-1…5.flac` | 5 |
+| `crash` | Sabian AA 16" crash (short-sustain) | `49-SabianAA16Crash-1…5.flac` | 5 |
 | `ride` / `rideBell` | Zildjian A 24" ride / bell | `51-…`, `53-…` | 5 each |
 | `highTom` / `lowTom` | Ludwig 14" tom / 18" floor tom | `45-…`, `43-…` | 5 each |
 | `tambourine` / `cowbell` / `clap` | Tambourine / cowbell / hand clap | `54-…`, `56-…`, `39-…` | 5 each |
 
-- **Files:** 14 voices × 5 layers = **70 WAVs**, 16-bit / 44.1 kHz mono, **5.65 MB total**, all bundled under `public/samples/kit/`.
-- **Preparation:** decoded from the pinned AVL FLACs, trimmed of excess silence, shortened with fade-outs (kick 0.95 s, snare 0.65 s, toms 0.95–1.15 s, hats 0.35–0.65 s, crash 3.0 s, ride 2.4 s, bell 1.8 s, percussion 0.5–0.7 s) and scaled by one common gain (0.95). Nothing is peak-normalised per sample, so the recorded kit balance is preserved.
+- **Files:** 14 voices × 5 layers = **70 WAVs**, 16-bit / 44.1 kHz mono, **5.48 MB total (5,350 KB)**, all bundled under `public/samples/kit/`.
+- **Preparation:** decoded from the pinned AVL FLACs, trimmed of excess silence, shortened with fade-outs (kick 0.95 s, snare 0.65 s, toms 0.95–1.15 s, hats 0.35–0.65 s, crash 2.0 s with a 350 ms fade, ride 2.4 s, bell 1.8 s, percussion 0.5–0.7 s) and scaled by one common gain (0.95). Nothing is peak-normalised per sample, so the recorded kit balance is preserved. The crash is the tighter **Sabian AA 16"** crash from the same AVL repo (previously the 20" Zildjian A, which sustained too long).
 - **Velocity layers:** a hit's velocity maps onto the library's own layer ranges (MIDI 1–26, 27–52, 53–77, 78–102, 103–127). Ghost hits (0.35) use the second-softest layer, soft hits (0.55) the middle layer, normal hits (0.8) the fourth, firm backbeats and accents the hardest. On top of that, gain is trimmed to `70% + 30% × velocity` (ghost 80.5%, normal 94%, accent 100%). No pitch, filter or decay automation is applied.
 - **Choke group:** closed, pedal and open hats share a choke group: any hat stroke fades a ringing open hat at the new stroke's start time.
 - **Stereo placement:** subtle panning per voice (kick and snare centred, hats left, ride right, toms spread, percussion offset).

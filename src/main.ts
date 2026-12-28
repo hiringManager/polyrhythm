@@ -1117,7 +1117,7 @@ function renderDroneLabels(): void {
 }
 
 function swingFeelLabel(swing: number): string {
-  if (swing <= 50) return 'Straight';
+  if (swing <= 50) return 'No swing';
   if (swing >= 70) return 'Heavy swing';
   if (swing >= 62) return 'Triplet swing';
   return 'Light swing';
@@ -1125,7 +1125,8 @@ function swingFeelLabel(swing: number): string {
 
 function syncSwingControls(): void {
   swingSlider.value = String(studio.swing);
-  swingOutput.textContent = `${studio.swing}%`;
+  // 50% is straight time: show it as Off so it is obvious no swing is applied by default.
+  swingOutput.textContent = studio.swing <= 50 ? 'Off' : `${studio.swing}%`;
   swingHint.textContent = swingFeelLabel(studio.swing);
 }
 

@@ -3,7 +3,7 @@
  * Converted WAVs are derivatives under the same licence; see THIRD_PARTY_NOTICES.md. */
 import type { SampleVariantDef } from '../types';
 
-export const SAMPLE_KIT_VERSION = 'avl-red-zeppelin-cc-by-sa-v1';
+export const SAMPLE_KIT_VERSION = 'avl-red-zeppelin-cc-by-sa-v2';
 
 export const SAMPLE_VARIANTS: Record<string, SampleVariantDef> = {
   "kick": {
@@ -288,35 +288,35 @@ export const SAMPLE_VARIANTS: Record<string, SampleVariantDef> = {
         {
           "rr": 0,
           "file": "samples/kit/crash_v1.wav",
-          "seconds": 3.0
+          "seconds": 2.0
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/crash_v2.wav",
-          "seconds": 3.0
+          "seconds": 2.0
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/crash_v3.wav",
-          "seconds": 3.0
+          "seconds": 2.0
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/crash_v4.wav",
-          "seconds": 3.0
+          "seconds": 2.0
         }
       ],
       [
         {
           "rr": 0,
           "file": "samples/kit/crash_v5.wav",
-          "seconds": 3.0
+          "seconds": 2.0
         }
       ]
     ]

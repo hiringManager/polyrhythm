@@ -730,6 +730,11 @@ describe('sampled drum kit: AVL Drumkits Red Zeppelin', () => {
     // Retired folders from earlier builds stay gone.
     expect(fs.existsSync(path.join(publicDir, 'samples', 'kits'))).toBe(false);
     expect(fs.existsSync(path.join(publicDir, 'samples', 'tabla'))).toBe(false);
+    // Crash is the tighter 16-inch Sabian AA crash, trimmed to 2.0 s (short sustain).
+    const crashSeconds = SAMPLE_VARIANTS.crash.layers.flat().map((entry) => entry.seconds);
+    expect(crashSeconds).toHaveLength(5);
+    expect(Math.max(...crashSeconds)).toBeLessThanOrEqual(2.0);
+    expect(Math.min(...crashSeconds)).toBeGreaterThan(1.8);
     const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, 'samples', 'manifest.json'), 'utf8')) as {
       version: string;
       name: string;
@@ -980,7 +985,17 @@ describe('global swing, simplified pattern info and pattern editor', () => {
     expect(clampSwing(49.4)).toBe(50);
     expect(clampSwing(66.4)).toBe(66);
     expect(clampSwing(99)).toBe(75);
-    expect(createDefaultStudioState().swing).toBe(50);
+    const defaults = createDefaultStudioState();
+    expect(defaults.swing).toBe(50);
+    expect(defaults.drone.enabled).toBe(false);
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    expect(html).toMatch(/id="swing-output"[^>]*>Off<\/output>/);
+    expect(html).toMatch(/id="swing-hint"[^>]*>No swing<\/span>/);
+    expect(html).toMatch(/id="drone-enabled"[^>]*\/>/);
+    expect(html).not.toMatch(/id="drone-enabled"[^>]*checked/);
+    const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    expect(mainSource).toContain("swingOutput.textContent = studio.swing <= 50 ? 'Off' :");
+    expect(mainSource).toContain("if (swing <= 50) return 'No swing';");
   });
 
   it('delays only the second 16th of each pair inside a bar and leaves bar downbeats on time', () => {

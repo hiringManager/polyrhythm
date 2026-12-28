@@ -36,7 +36,7 @@ CACHE_DIR = Path(os.environ.get("AVL_SAMPLE_CACHE", Path(tempfile.gettempdir()) 
 PINNED_COMMIT = "b06cb2c27359cbc68a830a82bddced05bd73d1a0"
 SAMPLE_BASE = f"https://raw.githubusercontent.com/studiorack/avl-drumkits/{PINNED_COMMIT}/Samples/"
 SAMPLE_RATE = 44100
-SAMPLE_KIT_VERSION = "avl-red-zeppelin-cc-by-sa-v1"
+SAMPLE_KIT_VERSION = "avl-red-zeppelin-cc-by-sa-v2"
 FAMILY = "AVL Drumkits - Red Zeppelin"
 COMMON_GAIN = 0.95
 
@@ -59,7 +59,7 @@ VOICES: list[VoiceSpec] = [
     VoiceSpec("hatClosed", "hat", "Closed hi-hat", "42-SabianRockHatClosed", "hat", 0.35, 25.0),
     VoiceSpec("hatOpen", "hat", "Open hi-hat", "46-SabianRockHatSemiOpen", "hat", 0.65, 140.0),
     VoiceSpec("hatPedal", "hat", "Pedal hi-hat", "44-SabianRockHatPedal", "hat", 0.35, 25.0),
-    VoiceSpec("crash", "cymbal", "Crash cymbal", "49-ZildjianA20Crash", None, 3.0, 500.0),
+    VoiceSpec("crash", "cymbal", "Crash cymbal", "49-SabianAA16Crash", None, 2.0, 350.0),
     VoiceSpec("ride", "cymbal", "Ride cymbal", "51-ZildjianA24Ride", None, 2.4, 300.0),
     VoiceSpec("rideBell", "cymbal", "Ride bell", "53-ZildjianA24RideBell", None, 1.8, 300.0),
     VoiceSpec("highTom", "toms", "High tom", "45-Ludwig14Tom", None, 0.95, 60.0),
