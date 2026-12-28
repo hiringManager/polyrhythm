@@ -1310,8 +1310,10 @@ function animationFrame(): void {
 /* ------------------------------------------------------------------ */
 
 function wireEvents(): void {
-  // First-gesture unlock: pointerdown and keydown both count as user activation.
-  window.addEventListener('pointerdown', () => { void requestUnlock().catch((error: unknown) => notifyAudioError(error)); }, { capture: true, once: true, passive: true });
+  // First-gesture preload from click (and keydown). Never start the resume on pointerdown:
+  // mobile browsers grant user activation only at touchend/click, so a resume begun on
+  // touch-down can stay pending and block the first Play tap. Click fires after activation.
+  window.addEventListener('click', () => { void requestUnlock().catch((error: unknown) => notifyAudioError(error)); }, { capture: true, once: true });
   window.addEventListener('keydown', (event) => {
     if (event.repeat || ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(event.key)) return;
     void requestUnlock().catch((error: unknown) => notifyAudioError(error));

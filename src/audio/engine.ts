@@ -110,6 +110,40 @@ export function velocityGainTrim(velocity: number): number {
   return 0.7 + 0.3 * clamp(velocity, 0.05, 1);
 }
 
+/** How long a gesture-driven resume may wait before the UI asks for another tap. */
+const RESUME_TIMEOUT_MS = 1500;
+
+export interface ResumableAudioContext {
+  state: string;
+  resume(): Promise<void>;
+}
+
+/**
+ * Resume an AudioContext from a user gesture without ever hanging on a blocked resume.
+ * Mobile browsers only grant activation at touchend/click: a resume() started earlier
+ * can stay pending forever, so each new gesture retries and a timeout turns a blocked
+ * attempt into a prompt for another tap instead of a stuck "loading" state.
+ */
+export async function resumeAudioContext(ctx: ResumableAudioContext, timeoutMs = RESUME_TIMEOUT_MS): Promise<boolean> {
+  if (ctx.state === 'running') return true;
+  let attempt: Promise<unknown>;
+  try {
+    attempt = Promise.resolve(ctx.resume());
+  } catch {
+    return ctx.state === 'running';
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    await Promise.race([attempt.catch(() => undefined), timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+  return ctx.state === 'running';
+}
+
 export class JamEngine {
   private ctx: AudioContext | null = null;
   private callbacks: EngineCallbacks;
@@ -183,7 +217,11 @@ export class JamEngine {
     return Boolean(this.ctx) && this.kitLoaded && (this.statusValue === 'ready' || this.statusValue === 'suspended');
   }
 
-  /** Create/resume the AudioContext and load the local kit. Call from a real user gesture. */
+  /**
+   * Create/resume the AudioContext and load the local kit. Call from a real user gesture.
+   * A gesture that arrives while a previous resume is still blocked (for example a
+   * mobile pointerdown before activation) retries resume and never hangs on the old promise.
+   */
   async unlock(): Promise<void> {
     if (!this.unlockPromise) {
       this.unlockPromise = this.doUnlock().catch((error: unknown) => {
@@ -192,18 +230,14 @@ export class JamEngine {
         this.setStatus('error', message);
         throw error;
       });
-      return this.unlockPromise;
     }
     await this.unlockPromise;
     if (this.ctx && this.ctx.state !== 'running') {
-      await this.ctx.resume().catch(() => undefined);
+      const running = await resumeAudioContext(this.ctx, RESUME_TIMEOUT_MS);
       this.applyDroneSettings(true);
-      this.setStatus(this.readContextState() === 'running' ? 'ready' : 'suspended');
+      this.setStatus(running ? 'ready' : 'suspended');
+      if (!running) throw new Error('Audio is still suspended - tap Play again.');
     }
-  }
-
-  private readContextState(): AudioContextState {
-    return this.ctx?.state ?? 'suspended';
   }
 
   /**
@@ -239,7 +273,7 @@ export class JamEngine {
   }
 
   start(): void {
-    if (!this.ctx || !this.kitLoaded) return;
+    if (!this.ctx || !this.kitLoaded || this.ctx.state !== 'running') return;
     if (this.stateValue === 'playing') return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
@@ -321,7 +355,13 @@ export class JamEngine {
       this.setStatus('loading', 'Loading drum kit 0 / 0');
     }
     if (this.ctx.state !== 'running') {
-      await this.ctx.resume().catch(() => undefined);
+      // Ask for resume immediately inside the gesture, but load the kit without awaiting it:
+      // some mobile browsers leave this first attempt pending until the gesture completes.
+      try {
+        void Promise.resolve(this.ctx.resume()).catch(() => undefined);
+      } catch {
+        // unlock() retries a timed resume once the kit is ready
+      }
     }
     await this.loadSamples();
     this.applyDroneSettings(true);

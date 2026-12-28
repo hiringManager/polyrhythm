@@ -651,6 +651,16 @@ function setMonitor(original: boolean): void {
 /* ------------------------------------------------------------------ */
 
 function wireEvents(): void {
+  // First-gesture preload: click fires after mobile browsers grant user activation,
+  // unlike pointerdown/touchstart, so the first Play tap starts reliably.
+  window.addEventListener('click', () => {
+    if (!engine) return;
+    void engine.unlock().catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      showToast(`Audio could not start: ${message}`, 'error');
+    });
+  }, { capture: true, once: true });
+
   themeToggle.addEventListener('click', () => {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light', true);
   });
