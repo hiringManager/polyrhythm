@@ -8,9 +8,9 @@ An offline-first drum pattern generator: 27 built-in multi-bar patterns across 2
 ```bash
 npm install
 npm run dev       # http://127.0.0.1:5173
-npm test          # 52 meter, groove, tempo, swing, sample-kit, sheet-view, theme/stop/sizing, JSON, MIDI and copy checks
+npm test          # 59 meter, groove, tempo, swing, sample-kit, sheet-view, theme/stop/sizing, JSON, MIDI, Splice Lab and copy checks
 npm run build     # type-check + static build into dist/
-npm run preview   # serve the production build at http://127.0.0.1:4173
+npm run preview   # serve the production build at http://127.0.0.1:4173 (the separate Splice Lab is at /splice.html)
 ```
 
 Open the page and press **Play**. The first gesture loads the local kit (70 small WAVs, about 5.5 MB) and playback starts as soon as decoding finishes. Pick a phrase from the **Time signature & groove** menu (one grouped list; the only choices inside a time signature are its phrases, so 4/4 offers three and most odd meters offer their one authored phrase); the default is the two-bar 4/4 Fusion Pocket at 100 BPM.
@@ -122,7 +122,7 @@ The kit is **AVL Drumkits “Red Zeppelin”** (5-piece) by **Glen MacArthur**, 
 | `tambourine` / `cowbell` / `clap` | Tambourine / cowbell / hand clap | `54-…`, `56-…`, `39-…` | 5 each |
 
 - **Files:** 14 voices × 5 layers = **70 WAVs**, 16-bit / 44.1 kHz mono, **5.13 MB total (5,256 KB)**, all bundled under `public/samples/kit/`.
-- **Preparation:** decoded from the pinned AVL FLACs, trimmed of excess silence, shortened with fade-outs (kick 0.95 s, snare 0.65 s, toms 0.95–1.15 s, hats 0.35–0.65 s, crash 3.0 s, ride 1.8 s with a 320 ms fade, ride bell 1.4 s with a 260 ms fade, percussion 0.5–0.7 s) and scaled by one common gain (0.95). No sample is peak-normalised, so the recorded kit balance is preserved; playback adds only a modest trim on ride (0.88 ×) and ride bell (0.84 ×). The default **ride and ride bell are the Sabian AAX 20" pair**, chosen because the previous Zildjian A 24" ride/bell sounded too intense (brighter, longer and louder); the crash remains the Zildjian A 20". Built-in groove ride-bell accents also sit at a softer velocity (0.58) than before.
+- **Preparation:** decoded from the pinned AVL FLACs, trimmed of excess silence, shortened with fade-outs (kick 0.95 s, snare 0.65 s, toms 0.95–1.15 s, hats 0.35–0.65 s, crash 3.0 s, ride 1.8 s with a 320 ms fade, ride bell 1.4 s with a 260 ms fade, percussion 0.5–0.7 s) and scaled by one common gain (0.95). No sample is peak-normalised, so the recorded kit balance is preserved; playback adds only a modest trim on ride (0.88 ×) and ride bell (0.84 ×). The default **ride and ride bell are the Sabian AAX 20" pair**, chosen because the previous Zildjian A 24" ride/bell sounded too intense (brighter, longer and louder); the crash remains the Zildjian A 20". Built-in groove ride-bell accents also sit at 0.70, above every closed hat.
 - **Velocity layers:** a hit's velocity maps onto the library's own layer ranges (MIDI 1–26, 27–52, 53–77, 78–102, 103–127). Ghost hits (0.35) use the second-softest layer, soft hits (0.55) the middle layer, normal hits (0.8) the fourth, firm backbeats and accents the hardest. On top of that, gain is trimmed to `70% + 30% × velocity` (ghost 80.5%, normal 94%, accent 100%). No pitch, filter or decay automation is applied.
 - **Choke group:** closed, pedal and open hats share a choke group: any hat stroke fades a ringing open hat at the new stroke's start time.
 - **Stereo placement:** subtle panning per voice (kick and snare centred, hats left, ride right, toms spread, percussion offset).
@@ -156,17 +156,28 @@ The **Sequencer | Sheet test** toggle sits in the pattern toolbar. The sequencer
 - The sheet updates live with phrase, edit, tempo and reset changes; while playing, the current step column is highlighted on the sheet too (and stays in sync via the timer-backed readout).
 - The view choice is in-memory only and is not stored in localStorage.
 
+## Splice Lab (separate test field)
+
+`splice.html` is a **completely separate test page** for solid cut-and-splice beat generation. It is linked from the studio footer and from its own header back to the studio, but it shares no studio state, saved settings, patterns or UI with the main app; opening it never changes the main studio. It boots the same sampled AVL kit and `JamEngine`, with its own transport and its own tempo (default 100 BPM, 40–220, not persisted).
+
+- **1 · Source beat** — pick any of the 27 solid built-in grooves, a slice size that divides its phrase evenly (1 step, 2 steps, half bar, 1 bar, full loop and so on, labelled per meter), a seed and a cutup intensity (0–100%). **Generate splice** builds a deterministic plan from the seed; **Roll seed +1** advances the seed and regenerates. The first slice stays as the unmuted downbeat anchor and at least 60% of slots stay audible.
+- **2 · Cut & splice** — the source grid is cut at grid-step boundaries into whole-slice blocks (`S01`, `S02`, …). Every slot stays a full, intact sampled hit; slices are never audio-truncated mid-sample, so the drums stay solid. Click one pad then another to swap their slices; select a pad to **Cut selected / Restore selected** or **Stutter → next**. **Rotate ← / →**, **Reverse**, **Shuffle** (seeded) and **Reset slices** cover the rest. Cut slots are silent for exactly one slice duration.
+- **3 · Resulting beat** — a read-only step grid shows the splice result with the same lane labels, glyphs, velocity levels, bar lines and playing-step highlight as the studio. **Monitor: Spliced / Original** switches what the engine plays without moving the slice plan, so you can A/B the cut against the untouched source.
+- Changing the plan, seed, slice size, source, intensity or monitor mode while playing updates the beat in place and never stops playback. Space toggles Play/Pause outside controls; Stop resets the highlight.
+- The page reuses the studio's project JSON validation (`buildSplicedGroove` returns a valid normal `Groove`), so every generated splice passes `validateGroove` and the existing accent-hierarchy and pattern-hygiene rules.
+
 ## Persistence and offline
 
 - **localStorage:** `polyrhythm.studio.v4` stores the meter, groove, global BPM, global swing, master volume and drone; `polyrhythm.theme` stores the theme choice (`dark` if unset or invalid). Retired keys (`polyrhythm.studio.v1`–`v3`, `polyrhythm.practice.v1`) are removed on boot. Saves are debounced; bad stored data falls back to defaults.
 - **Project panel removed:** JSON import/export and MIDI export buttons are no longer part of the UI. `src/io.ts` still contains the validated studio/project serialisers and the 24-PPQN MIDI builder as tested library helpers (schema v4 with `studio.swing`, swing-shifted odd-16th MIDI onsets).
-- **Service worker:** `vite.config.ts` emits `dist/sw.js` with a fingerprinted precache list of every emitted file (80 files: app shell, icons, manifest, sample manifest, 70 kit WAVs). URLs are relative so the app works under `https://<user>.github.io/<repo>/`. Offline reloads are served cache-first.
+- **Service worker:** `vite.config.ts` emits `dist/sw.js` with a fingerprinted precache list of every emitted file (84 files across both pages: studio shell, Splice Lab shell, CSS/JS bundles, icons, manifest, sample manifest, 70 kit WAVs). URLs are relative so the app works under `https://<user>.github.io/<repo>/`. Offline reloads are served cache-first, and both `index.html` and `splice.html` are precached for offline use.
 - **PWA manifest:** relative `start_url: "./"`, scope `./`, local SVG + 192/512 PNG icons.
 
 ## Project layout
 
 ```
 index.html                 app shell, transport, pattern grid, polyrhythm panel above the sequencer, collapsed edit/drone panels, footer credit
+splice.html                separate Splice Lab test field shell (own transport, slice plan, preview and bundle)
 src/types.ts               meters, grooves, voices, sample definitions, studio state and project types
 src/audio/presets.ts       25 meters, 27 multi-bar grooves, timing helpers, validators, polyrhythm builder
 src/audio/engine.ts        sample loading/playback, scheduler, master bus, hat choke, optional drone
@@ -175,11 +186,15 @@ src/io.ts                  library-only project JSON validation, persistence hel
 src/sheet.ts               read-only drum-sheet (staff notation) SVG/HTML renderer for the test view
 src/main.ts                DOM wiring, grid/sheet renderers, transport, tempo, swing, polyrhythm, drone, editing
 src/styles.css             responsive studio UI (system fonts only)
+src/splice-core.ts         pure slice/splice planning: slicing, swapping, cuts, stutter, seeded cutup generator
+src/splice-page.ts         Splice Lab DOM wiring and its separate engine instance (no shared studio state)
+src/splice.css             Splice Lab layout, slice pads and read-only preview styles
 public/samples/kit/*.wav   70 trimmed AVL Red Zeppelin samples (CC-BY-SA 3.0 derivatives)
 public/samples/manifest.json   Runtime-readable sample manifest with attribution
 public/icon.svg, icon-*.png, manifest.webmanifest   local PWA assets
 scripts/prepare_samples.py Reproducible download/trim/manifest generator for the kit
-tests/studio.test.ts       52 Vitest checks
+tests/studio.test.ts       52 Vitest checks (main studio)
+tests/splice.test.ts       7 Vitest checks (Splice Lab core + separate-page wiring)
 .github/workflows/deploy.yml   build, test, deploy dist/ to GitHub Pages
 README.md, THIRD_PARTY_NOTICES.md
 ```
@@ -209,7 +224,7 @@ The script downloads the 70 source FLACs, writes the trimmed WAVs to `public/sam
 
 ## Verification
 
-`npm test` covers 52 checks:
+`npm test` covers 59 checks:
 
 - structural validity, the full 25-meter table, signature coverage (2/4 through 17/16), grouping variants and 24-PPQN timing for one- and two-bar phrases;
 - global tempo regulation (clamping, rounding, no per-groove tempo fields, default 100 BPM);
@@ -226,6 +241,7 @@ The script downloads the 70 source FLACs, writes the trimmed WAVs to `public/sam
 - library-only MIDI builder tests (no UI): header/tempo/time signatures/note timing/velocities/lengths for 4/4, odd, compound, 16th-note and polyrhythm phrases, including identical notes at different global tempos, swing onset shifts and the ride/ride-bell/percussion note map;
 - the sheet view: every voice mapped to a non-colliding drum-key slot, pulse grouping/beam chunks, flags and rests by 24-PPQN duration, one note group per hit, ghost-note parentheses, one accent mark (`>`) per strongly accented column, clef/staff/time-signature/tempo/bar markup, polyrhythm ratios, XML escaping of hostile imported names, silent-phrase rests, and the Sequencer/Sheet toggle keeping the grid intact while wiring the timer-backed transport readout;
 - the dark-by-default theme (dark token block before the light override, `data-theme="dark"` markup, header toggle and stored preference), Stop silencing and persisting the drone off, and responsive sequencer column sizing (24 px floor, width fitting, ResizeObserver, tabular non-overflowing step numbers);
+- the separate Splice Lab (7 checks): evenly dividing slice-size options and defaults for every groove and meter family, exact identity rebuild and silent cut slots, reordered/stuttered splice grids that stay valid `Groove`s, pure manual transforms (rotate/reverse/swap/cut/stutter/deterministic shuffle), seeded cutup plans that keep the first slice anchored, at least 60% audible and pass `validateGroove` for every built-in groove at several seeds and intensities, clear errors for invalid slices, and page wiring that links the lab from the studio, includes every required control, registers both builds in Vite and keeps the lab off studio persistence;
 - a copy check keeping the product Western, drum-focused, properly attributed (AVL Drumkits / Glen MacArthur / CC-BY-SA) and free of old accent terminology.
 
 Manual checklist:
@@ -241,6 +257,7 @@ Manual checklist:
 9. Toggle the optional drone in its panel → root/fifth pad plays (even while stopped). Change **Root note** → pitch shifts; **Brightness** 0% vs 100% → muffled vs bright buzzy pad; **LFO swell** 0% vs 100% → steady vs strong two-swells-per-phrase tremolo/filter movement; **Duck on kick** → clear pumping with the kick while playing. Press **Stop** → the drone is silenced and the switch/badge flip to Off.
 10. Play a phrase while the window is partly covered or in the background → audio keeps time and the position counter/playhead keep advancing (no freeze at bar or phrase ends).
 11. The header **Dark mode** toggle switches to light and back, and the choice survives a reload. In Sequencer view, step numbers have clear space at desktop widths (4/4 → 30 px columns, 5/4 → 24 px, 17/16 → 28 px) and long phrases scroll horizontally instead of colliding.
+12. Open the footer **Splice Lab (test field)** link (or `/splice.html`). In the separate lab: press Play → the source beat loads and plays with its own readout/highlight; change Seed and press **Generate splice** (same seed gives the same plan), select two pads to swap, cut/restore a pad, stutter, rotate, reverse, shuffle and reset; switch **Monitor: Original / Spliced** to compare; switch to the 5/16 source → slice options and preview follow its 10-step phrase. Return via **← Back to studio** → the main studio still has its previous meter, groove, tempo, swing, drone and playback state untouched (the lab shares only the theme choice and writes no studio state).
 
 ## Browser notes
 

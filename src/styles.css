@@ -1737,6 +1737,17 @@ input::placeholder {
   letter-spacing: 0.03em;
 }
 
+.footer-link {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+
+.footer-link:hover {
+  color: var(--ink);
+}
+
 .footer-credit {
   flex: 1 1 100%;
   margin: 4px 0 0;

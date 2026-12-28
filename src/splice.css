@@ -1,0 +1,316 @@
+/* Splice Lab — separate test field page styles (loads after styles.css). */
+
+.lab-back {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lab-back:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.lab-transport .tempo-block {
+  flex: 0 1 200px;
+  min-width: 190px;
+}
+
+.monitor-block {
+  display: flex;
+  flex: 0 1 200px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 168px;
+  padding-left: 18px;
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.lab-transport .view-toggle {
+  align-self: flex-start;
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.lab-transport .view-toggle-btn {
+  color: #f3efe6;
+}
+
+.lab-transport .view-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+}
+
+.lab-transport .view-toggle-btn.is-active {
+  background: #f3efe6;
+  color: #191816;
+}
+
+.lab-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lab-panel {
+  padding: 16px 18px;
+  min-width: 0;
+}
+
+.lab-panel .panel-head {
+  margin-bottom: 10px;
+}
+
+.lab-source-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.5fr) minmax(150px, 0.8fr) minmax(110px, 0.6fr) minmax(190px, 1fr);
+  gap: 10px 14px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+
+.lab-actions,
+.lab-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.lab-actions {
+  margin-bottom: 4px;
+}
+
+.lab-toolbar {
+  margin-bottom: 10px;
+}
+
+.lab-summary {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.lab-plan-status {
+  margin: 6px 0 0;
+}
+
+.slice-plan {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  gap: 8px;
+}
+
+.slice-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 76px;
+  padding: 7px 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--cell);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.1s ease, background-color 0.1s ease, opacity 0.1s ease;
+}
+
+.slice-pad:hover {
+  border-color: var(--ink-soft);
+  background: var(--paper-3);
+}
+
+.slice-pad.is-selected {
+  border-color: var(--accent);
+  background: var(--paper-3);
+  box-shadow: 0 0 0 2px rgba(224, 86, 58, 0.24);
+}
+
+.slice-pad.is-muted {
+  border-style: dashed;
+  opacity: 0.62;
+}
+
+.slice-pad-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.slice-pad-src {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slice-pad.is-muted .slice-pad-src {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.slice-glyphs {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slice-pad.is-muted .slice-glyphs {
+  opacity: 0.45;
+}
+
+.slice-plan-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.splice-preview-scroll {
+  overflow-x: auto;
+  padding: 8px 4px 10px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+  scrollbar-color: var(--rule-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.splice-preview-grid {
+  display: grid;
+  gap: 2px;
+  align-items: stretch;
+  width: max-content;
+  min-width: 100%;
+}
+
+.splice-lane-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 2px 8px 2px 4px;
+  background: var(--paper);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.splice-lane-label small {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.splice-step-head {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.splice-step-head.is-bar-start {
+  border-left: 2px solid var(--ink-soft);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.splice-step-head.is-playing {
+  border-radius: 2px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.splice-preview-grid .cell {
+  width: auto;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  cursor: default;
+  pointer-events: none;
+}
+
+.splice-preview-grid .cell.is-empty .cell-glyph {
+  opacity: 0;
+}
+
+.splice-preview-grid .cell.is-bar-start {
+  margin-left: 0;
+  border-left: 2px solid var(--ink-soft);
+}
+
+.splice-preview-grid .cell.is-playing {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+@media (max-width: 900px) {
+  .lab-source-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .lab-transport .tempo-block,
+  .lab-transport .monitor-block,
+  .lab-transport .transport-readout {
+    flex: 1 1 100%;
+    min-width: 0;
+    padding-top: 8px;
+    padding-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
+    border-left: 0;
+  }
+
+  .lab-panel {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 560px) {
+  .lab-source-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

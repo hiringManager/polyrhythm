@@ -117,6 +117,12 @@ export default defineConfig({
     target: 'es2020',
     assetsInlineLimit: 0,
     sourcemap: false,
+    rollupOptions: {
+      input: {
+        main: path.resolve('index.html'),
+        splice: path.resolve('splice.html'),
+      },
+    },
   },
   server: {
     host: '127.0.0.1',
