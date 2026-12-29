@@ -67,6 +67,45 @@
   gap: 16px;
 }
 
+.splice-controls {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.8fr) minmax(110px, 0.55fr) minmax(190px, 1fr) auto;
+  gap: 10px 14px;
+  align-items: end;
+}
+
+.splice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.splice-panel .panel-head {
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.splice-monitor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.splice-panel .lab-toolbar {
+  margin-top: 10px;
+}
+
+.splice-panel .lab-summary {
+  margin-top: 7px;
+}
+
+.result-panel .splice-preview-scroll {
+  margin-top: 2px;
+}
+
 .lab-panel {
   padding: 16px 18px;
   min-width: 0;
@@ -314,6 +353,14 @@
   .lab-source-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
+
+  .splice-controls {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .splice-actions {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 700px) {
@@ -381,8 +428,19 @@
 }
 
 @media (max-width: 560px) {
-  .lab-source-grid {
+  .lab-source-grid,
+  .splice-controls {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .splice-panel .panel-head {
+    align-items: flex-start;
+  }
+}
+
+@media (pointer: coarse) {
+  .splice-actions .btn {
+    min-height: 44px;
   }
 }
 

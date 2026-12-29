@@ -1,6 +1,7 @@
 /* Polyrhythm — Drum Pattern Generator: DOM wiring, rendering and interaction. */
 
 import './styles.css';
+import './splice.css';
 import { JamEngine } from './audio/engine';
 import {
   BUILTIN_GROOVES,
@@ -41,6 +42,7 @@ import {
 import { createDefaultStudioState, parseStoredStudio } from './io';
 import { renderDrumSheetHtml } from './sheet';
 import { initTooltips } from './tooltip';
+import { initSplicePanel, type SplicePanelApi } from './splice-panel';
 import { createScreenWakeLock } from './wake-lock';
 import {
   LANE_IDS,
@@ -400,10 +402,12 @@ function registerServiceWorker(): void {
 /* Engine wiring                                                      */
 /* ------------------------------------------------------------------ */
 
+let splicePanel: SplicePanelApi | null = null;
+
 function enginePattern(): EnginePattern {
   return {
     meter: studio.meter,
-    groove: studio.groove,
+    groove: splicePanel ? splicePanel.playbackGroove() : studio.groove,
     bpm: studio.bpm,
     swing: studio.swing,
     masterVolume: studio.masterVolume,
@@ -575,7 +579,7 @@ let stepElements: HTMLElement[][] = [];
 let sheetStepElements: SVGElement[][] = [];
 let sheetHighlightEls: SVGElement[] = [];
 let patternView: 'sequencer' | 'sheet' = 'sequencer';
-const DEFAULT_GRID_HELP = 'Each column is one grid step. Dim cells are ghost notes. Click a cell to toggle a hit; Shift-click clears.';
+const DEFAULT_GRID_HELP = 'Each column is one grid step. Dim cells are ghost notes. Click a cell to toggle a hit; Shift-click clears. This pattern is the source for Cut & splice below.';
 const SHEET_GRID_HELP = 'Read-only staff notation of the current phrase. Switch back to Sequencer to edit hits.';
 /** Never squeeze a step column below this width: long phrases scroll instead of letting numbers collide. */
 const MIN_CELL_SIZE = 24;
@@ -758,6 +762,7 @@ function toggleCell(step: number, lane: LaneId, clearOnly: boolean): void {
   } else {
     return;
   }
+  splicePanel?.syncSource();
   syncEnginePattern();
   refreshPatternVisuals({ selects: true, syncEditor: false });
   scheduleSave();
@@ -877,6 +882,7 @@ function syncAllFromState(): void {
 
 /** Used after meter / groove / polyrhythm changes that can alter the grid shape or length. */
 function applyStructuralStudioChange(options: { syncEditor: boolean }): void {
+  splicePanel?.syncSource();
   syncEnginePattern();
   resetPlayheadTracking();
   refreshPatternVisuals({ selects: true, syncEditor: options.syncEditor });
@@ -951,6 +957,7 @@ function resetCurrentGroove(): void {
   }
   if (!fresh) return;
   studio.groove = cloneGroove(fresh);
+  splicePanel?.syncSource();
   syncEnginePattern();
   refreshPatternVisuals({ selects: true, syncEditor: false });
   renderIdleTransportReadout();
@@ -1171,6 +1178,7 @@ async function handlePlayPause(): Promise<void> {
     const pausedAt = currentPlayheadStep;
     syncPlayButton();
     clearPlayheadHighlight();
+    splicePanel?.clearPlayhead();
     const totalSteps = grooveLength(studio.groove);
     const barLen = studio.meter.stepsPerCycle;
     const nextStep = pausedAt >= 0 ? (pausedAt + 1) % totalSteps : 0;
@@ -1194,6 +1202,7 @@ async function handlePlayPause(): Promise<void> {
     // unlock() has already verified the context is running and the kit loaded, so start() plays.
     void screenWakeLock?.setActive(true);
     clearPlayheadHighlight();
+    splicePanel?.clearPlayhead();
     lastStepEventTime = 0;
     transportReadout.textContent = 'Starting…';
     setProgressScale(0);
@@ -1219,6 +1228,7 @@ function handleStop(): void {
     scheduleSave();
   }
   clearPlayheadHighlight();
+  splicePanel?.clearPlayhead();
   lastStepEventTime = 0;
   syncPlayButton();
   renderIdleTransportReadout();
@@ -1287,6 +1297,7 @@ function updateTransportVisuals(): void {
     currentPlayheadStep = event.step;
     lastStepEventTime = event.time;
     applyPlayheadHighlight(event.step);
+    splicePanel?.handleStep(event.step);
     updatePlayingReadout(event.step, event.cycle);
   }
   if (currentPlayheadStep >= 0) {
@@ -1400,6 +1411,7 @@ function wireEvents(): void {
     const lane = addLaneSelect.value as LaneId;
     if (!lane || studio.groove.lanes.includes(lane)) return;
     studio.groove.lanes = [...studio.groove.lanes, lane].sort((left, right) => LANE_ORDER.indexOf(left) - LANE_ORDER.indexOf(right));
+    splicePanel?.syncSource();
     syncEnginePattern();
     refreshPatternVisuals({ selects: true, syncEditor: false });
     scheduleSave();
@@ -1537,8 +1549,15 @@ function boot(): void {
   registerServiceWorker();
   wireEvents();
 
+  // Cut & splice works on the studio pattern above it and shares the one transport/engine.
+  splicePanel = initSplicePanel({
+    getSource: () => ({ groove: studio.groove, meter: studio.meter }),
+    getBpm: () => studio.bpm,
+    onPlaybackChange: () => syncEnginePattern(),
+  });
+
   // Push the restored state into the engine (no AudioContext exists until the first gesture).
-  engine.setPattern(enginePattern());
+  syncEnginePattern();
   engine.setDrone({ ...studio.drone });
 
   syncAllFromState();
@@ -1550,6 +1569,8 @@ function boot(): void {
       engine,
       getStudio: () => deepClone(studio),
       getBpm: () => studio.bpm,
+      getSpliceState: () => splicePanel?.getState() ?? null,
+      getPlaybackGrooveId: () => enginePattern().groove.id,
       getWakeLock: () => (screenWakeLock ? { supported: screenWakeLock.supported, held: screenWakeLock.held, desired: screenWakeLock.desired } : null),
       limits: { minBpm: MIN_BPM, maxBpm: MAX_BPM, defaultBpm: DEFAULT_BPM, maxBars: MAX_PHRASE_BARS },
     },

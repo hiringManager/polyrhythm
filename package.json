@@ -3,7 +3,7 @@
   "private": true,
   "version": "2.1.0",
   "type": "module",
-  "description": "Offline drum pattern generator on one page: Splice Lab cut-and-splice beat generator plus Studio mode with 27 multi-bar grooves across 24 time signatures, a five-layer sampled acoustic kit (AVL Drumkits Red Zeppelin, CC-BY-SA 3.0), global tempo and swing, optional polyrhythm builder and practice drone.",
+  "description": "Offline drum pattern generator on one page: Splice Lab cut-and-splice beat generator plus the integrated studio with 27 multi-bar grooves across 24 time signatures, a five-layer sampled acoustic kit (AVL Drumkits Red Zeppelin, CC-BY-SA 3.0), global tempo and swing, optional polyrhythm builder and practice drone.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

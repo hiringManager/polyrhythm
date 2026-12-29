@@ -417,65 +417,35 @@ describe('Splice Lab core: cutting and splicing solid patterns', () => {
     expect(small.size).toBeGreaterThanOrEqual(3);
   });
 
-  it('puts both views on the root page with a mode switch and redirects old studio/splice URLs', () => {
+  it('puts Splice Lab and the full studio together on the root page; old URLs redirect home', () => {
     const root = process.cwd();
-    const shell = fs.readFileSync(path.resolve(root, 'index.html'), 'utf8');
-    const labHtml = fs.readFileSync(path.resolve(root, 'src/splice-view.html'), 'utf8');
-    const studioHtml = fs.readFileSync(path.resolve(root, 'src/studio-view.html'), 'utf8');
+    const html = fs.readFileSync(path.resolve(root, 'index.html'), 'utf8');
     const studioRedirect = fs.readFileSync(path.resolve(root, 'studio.html'), 'utf8');
     const spliceRedirect = fs.readFileSync(path.resolve(root, 'splice.html'), 'utf8');
-    const modeBoot = fs.readFileSync(path.resolve(root, 'src/mode-boot.ts'), 'utf8');
-    const labSource = fs.readFileSync(path.resolve(root, 'src/splice-page.ts'), 'utf8');
+    const panelSource = fs.readFileSync(path.resolve(root, 'src/splice-panel.ts'), 'utf8');
+    const mainSource = fs.readFileSync(path.resolve(root, 'src/main.ts'), 'utf8');
     const viteConfig = fs.readFileSync(path.resolve(root, 'vite.config.ts'), 'utf8');
 
-    // One HTML document at / loads both views; default mode is Splice, ?mode=studio loads the studio.
-    expect(shell).toContain('<div id="app-root"></div>');
-    expect(shell).toContain('src="./src/mode-boot.ts"');
-    expect(shell).toContain('<title>Polyrhythm — Splice Lab</title>');
-    expect(modeBoot).toContain("import spliceView from './splice-view.html?raw'");
-    expect(modeBoot).toContain("import studioView from './studio-view.html?raw'");
-    expect(modeBoot).toContain("mode === 'studio' ? 'studio' : 'splice'");
-    expect(modeBoot).toContain("await import('./main')");
-    expect(modeBoot).toContain("await import('./splice-page')");
-    expect(modeBoot).toContain("title: 'Polyrhythm — Splice Lab'");
-    expect(modeBoot).toContain("title: 'Polyrhythm — Drum Pattern Generator'");
-    expect(modeBoot.indexOf("if (mode === 'studio')")).toBeGreaterThan(-1);
-
-    // Both view headers expose the same mode switch; Splice Lab is active in its view, Studio in its view.
-    for (const html of [labHtml, studioHtml]) {
-      expect(html).toContain('class="mode-switch"');
-      expect(html).toContain('href="./?mode=splice"');
-      expect(html).toContain('href="./?mode=studio"');
-      expect(html).toContain('class="mode-link is-active"');
-    }
-    expect(labHtml).toContain('href="./?mode=splice" aria-current="page" title="You are in Splice Lab">Splice Lab</a>');
-    expect(labHtml).toContain('href="./?mode=studio" title="Switch to the studio">Studio</a>');
-    expect(labHtml).not.toContain('lab-back');
-    expect(studioHtml).toContain('href="./?mode=studio" aria-current="page" title="You are in the studio">Studio</a>');
-    expect(studioHtml).toContain('class="footer-link" href="./?mode=splice"');
-    expect(studioHtml).toContain('Drum Pattern Generator');
-
-    // Old URLs are tiny redirects into the matching mode of the main page (query/hash preserved by script).
-    for (const [redirect, mode] of [
-      [studioRedirect, 'studio'],
-      [spliceRedirect, 'splice'],
-    ] as Array<[string, string]>) {
-      expect(redirect).toContain('http-equiv="refresh"');
-      expect(redirect).toContain(`url=./?mode=${mode}`);
-      expect(redirect).toContain("new URLSearchParams(location.search)");
-      expect(redirect).toContain(`params.set('mode', '${mode}')`);
-      expect(redirect).toContain("location.replace('./?' + params.toString() + location.hash)");
-      expect(redirect).not.toContain('src/splice-page.ts');
-      expect(redirect).not.toContain('src/main.ts');
-    }
-
+    // One direct HTML page (no mode boot, no separate studio option): all studio + splice markup lives here.
+    expect(html).toContain('src="./src/main.ts"');
+    expect(html).toMatch(/<title>Polyrhythm .* Drum Pattern Generator<\/title>/);
+    expect(html).not.toContain('mode-switch');
+    expect(html).not.toContain('mode-link');
+    expect(html).not.toContain('mode-boot');
+    expect(html).not.toContain('lab-back');
     for (const id of [
       'play-btn',
       'stop-btn',
       'bpm-number',
+      'swing-slider',
+      'master-volume',
+      'preset-select',
+      'poly-section',
+      'grid-scroll',
+      'edit-pattern',
+      'drone-section',
       'monitor-splice-btn',
       'monitor-source-btn',
-      'splice-source',
       'slice-size',
       'splice-seed',
       'splice-intensity',
@@ -485,16 +455,40 @@ describe('Splice Lab core: cutting and splicing solid patterns', () => {
       'redo-btn',
       'slice-plan',
       'splice-preview',
+      'source-summary',
+      'result-summary',
       'toast',
     ]) {
-      expect(labHtml, id).toContain(`id="${id}"`);
+      expect(html, id).toContain(`id="${id}"`);
     }
-    // The lab boots its own engine and preview but never reads or writes studio state.
-    expect(labSource).toContain('new JamEngine(');
-    expect(labSource).toContain('parseSpliceLabSession');
-    expect(labSource).toContain('serializeSpliceLabSession');
-    expect(labSource).toContain('SPLICE_LAB_STORAGE_KEY');
-    expect(labSource).not.toMatch(/polyrhythm\.studio|parseProjectFile|saveStudio|localStorage\.setItem\([^)]*studio/i);
+    // Only one transport and one engine; Cut & splice rides on the same engine as the studio grid.
+    expect((html.match(/id="play-btn"/g) ?? []).length).toBe(1);
+    expect((html.match(/id="stop-btn"/g) ?? []).length).toBe(1);
+    expect((html.match(/id="bpm-number"/g) ?? []).length).toBe(1);
+    expect(html).not.toContain('id="splice-source"');
+    expect(mainSource).toContain("from './splice-panel'");
+    expect(mainSource).toContain('initSplicePanel(');
+    expect(mainSource).not.toContain('mode-boot');
+    for (const hook of ['splicePanel?.syncSource();', 'splicePanel?.handleStep(event.step);', 'splicePanel?.clearPlayhead();', 'splicePanel.playbackGroove()']) {
+      expect(mainSource, hook).toContain(hook);
+    }
+    // The panel owns slicing/history/persistence only; it never creates an engine or reads studio state.
+    expect(panelSource).toContain('export function initSplicePanel(');
+    expect(panelSource).toContain('parseSpliceLabSession');
+    expect(panelSource).toContain('serializeSpliceLabSession');
+    expect(panelSource).toContain('SPLICE_LAB_STORAGE_KEY');
+    expect(panelSource).not.toContain('new JamEngine(');
+    expect(panelSource).not.toMatch(/polyrhythm\.studio|parseProjectFile|saveStudio|localStorage\.setItem\([^)]*studio/i);
+
+    // Old /studio.html and /splice.html both redirect to the one main page and keep query/hash.
+    for (const redirect of [studioRedirect, spliceRedirect]) {
+      expect(redirect).toContain('http-equiv="refresh"');
+      expect(redirect).toContain('url=./');
+      expect(redirect).toContain("location.replace('./' + location.search + location.hash)");
+      expect(redirect).not.toContain('src/main.ts');
+      expect(redirect).not.toContain('src/splice-panel.ts');
+      expect(redirect).not.toContain('mode=');
+    }
     expect(viteConfig).toMatch(/main:\s*path\.resolve\('index\.html'\)/);
     expect(viteConfig).toMatch(/studio:\s*path\.resolve\('studio\.html'\)/);
     expect(viteConfig).toMatch(/splice:\s*path\.resolve\('splice\.html'\)/);

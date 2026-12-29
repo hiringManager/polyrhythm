@@ -151,14 +151,15 @@ describe('Screen wake lock keeper', () => {
     expect(env.counts().requests).toBe(2);
   });
 
-  it('is wired into both the studio and Splice Lab transports', () => {
+  it('is wired into the one shared transport on the main page', () => {
     const root = process.cwd();
-    for (const relative of ['src/main.ts', 'src/splice-page.ts']) {
-      const source = fs.readFileSync(path.resolve(root, relative), 'utf8');
-      expect(source, relative).toContain("from './wake-lock'");
-      expect(source, relative).toContain('createScreenWakeLock()');
-      expect(source, relative).toContain('screenWakeLock?.setActive(true)');
-      expect(source, relative).toContain('screenWakeLock?.setActive(false)');
-    }
+    const source = fs.readFileSync(path.resolve(root, 'src/main.ts'), 'utf8');
+    expect(source).toContain("from './wake-lock'");
+    expect(source).toContain('createScreenWakeLock()');
+    expect(source).toContain('screenWakeLock?.setActive(true)');
+    expect(source).toContain('screenWakeLock?.setActive(false)');
+    const panel = fs.readFileSync(path.resolve(root, 'src/splice-panel.ts'), 'utf8');
+    expect(panel).not.toContain('createScreenWakeLock');
+    expect(panel).not.toContain("from './wake-lock'");
   });
 });

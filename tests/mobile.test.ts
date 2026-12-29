@@ -69,17 +69,19 @@ describe('mobile audio unlock', () => {
     expect(calls).toBe(0);
   });
 
-  it('wires first-gesture audio unlock from click, never pointerdown, in both pages', () => {
+  it('wires first-gesture audio unlock from click, never pointerdown, on the unified page', () => {
     const root = process.cwd();
     const mainSource = fs.readFileSync(path.resolve(root, 'src/main.ts'), 'utf8');
-    const labSource = fs.readFileSync(path.resolve(root, 'src/splice-page.ts'), 'utf8');
+    const panelSource = fs.readFileSync(path.resolve(root, 'src/splice-panel.ts'), 'utf8');
     const engineSource = fs.readFileSync(path.resolve(root, 'src/audio/engine.ts'), 'utf8');
 
     expect(mainSource).not.toMatch(
       /addEventListener\(\s*['"]pointerdown['"]\s*,\s*(?:\(\)\s*=>|function)[\s\S]{0,220}?requestUnlock/,
     );
     expect(mainSource).toMatch(/addEventListener\(\s*['"]click['"]\s*,\s*(?:\(\)\s*=>|function)[\s\S]{0,220}?requestUnlock\(\)/);
-    expect(labSource).toMatch(/addEventListener\(\s*['"]click['"]\s*,\s*(?:\(\)\s*=>|function)[\s\S]{0,220}?engine\.unlock\(\)/);
+    // Cut & splice shares the one engine, so there is no second unlock path or AudioContext.
+    expect(panelSource).not.toContain('new JamEngine(');
+    expect(panelSource).not.toContain('engine.unlock()');
     // The engine never lets an unanswered resume block the kit load, retries it with a
     // timeout, and refuses to start transport while the context is still suspended.
     expect(engineSource).toMatch(/resumeAudioContext\(this\.ctx, RESUME_TIMEOUT_MS\)/);
