@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_GROOVES, getBuiltinGroove, getBuiltinMeter, validateGroove } from '../src/audio/presets';
 import {
   SPLICE_HISTORY_LIMIT,
+  SPLICE_LAB_STORAGE_KEY,
   buildSplicedGroove,
   buildSplicedHits,
   commitSpliceHistory,
@@ -12,9 +13,11 @@ import {
   generateSplicePlan,
   identitySplicePlan,
   mulberry32,
+  parseSpliceLabSession,
   redoSpliceHistory,
   reversePlan,
   rotatePlan,
+  serializeSpliceLabSession,
   shufflePlan,
   sliceGrooveHits,
   sliceSizeLabel,
@@ -239,6 +242,92 @@ describe('Splice Lab core: cutting and splicing solid patterns', () => {
     expect(oldest.future).toHaveLength(5);
   });
 
+  it('round-trips a separate Splice Lab session for every built-in groove', () => {
+    expect(SPLICE_LAB_STORAGE_KEY).toBe('polyrhythm.spliceLab.v1');
+    expect(SPLICE_LAB_STORAGE_KEY).not.toContain('studio');
+
+    for (const groove of BUILTIN_GROOVES) {
+      const meter = getBuiltinMeter(groove.meterId)!;
+      const size = defaultSliceSize(meter, groove);
+      const session = {
+        version: 1 as const,
+        sourceId: groove.id,
+        sliceSize: size,
+        plan: identitySplicePlan(groove.hitsByStep.length / size),
+        seed: 4821,
+        intensity: 45,
+        bpm: 100,
+        monitorOriginal: false,
+      };
+      expect(parseSpliceLabSession(serializeSpliceLabSession(session)), groove.id).toEqual(session);
+    }
+
+    const plan = generateSplicePlan(10, 333, 0.72);
+    const saved = {
+      version: 1 as const,
+      sourceId: 'prog-516-burst',
+      sliceSize: 1,
+      plan,
+      seed: 333,
+      intensity: 72,
+      bpm: 128,
+      monitorOriginal: true,
+    };
+    const raw = serializeSpliceLabSession(saved);
+    const parsed = parseSpliceLabSession(raw);
+    expect(parsed).toEqual(saved);
+    expect(raw).not.toContain('polyrhythm.studio');
+    // Parsed plans are fresh copies.
+    parsed!.plan[0].muted = !parsed!.plan[0].muted;
+    expect(parseSpliceLabSession(raw)!.plan[0]).toEqual(saved.plan[0]);
+  });
+
+  it('rejects malformed, out-of-range and unknown-version Splice Lab sessions as a whole', () => {
+    const valid = {
+      version: 1,
+      sourceId: 'fusion-44-pocket',
+      sliceSize: 8,
+      plan: [
+        { slice: 0, muted: false },
+        { slice: 1, muted: true },
+        { slice: 2, muted: false },
+        { slice: 3, muted: false },
+      ],
+      seed: 4821,
+      intensity: 45,
+      bpm: 100,
+      monitorOriginal: false,
+    };
+    expect(parseSpliceLabSession(null)).toBeNull();
+    expect(parseSpliceLabSession('')).toBeNull();
+    expect(parseSpliceLabSession('{not json')).toBeNull();
+    expect(parseSpliceLabSession('null')).toBeNull();
+    expect(parseSpliceLabSession('[]')).toBeNull();
+    expect(parseSpliceLabSession(JSON.stringify(valid))).toEqual(valid);
+
+    const broken: Array<[string, Record<string, unknown>]> = [
+      ['version', { ...valid, version: 2 }],
+      ['unknown source', { ...valid, sourceId: 'no-such-groove' }],
+      ['slice size not an option', { ...valid, sliceSize: 3 }],
+      ['slice count mismatch', { ...valid, sliceSize: 4 }],
+      ['plan too short', { ...valid, plan: valid.plan.slice(0, 3) }],
+      ['slice out of range', { ...valid, plan: valid.plan.map((step, index) => (index === 1 ? { ...step, slice: 4 } : step)) }],
+      ['non-integer slice', { ...valid, plan: valid.plan.map((step, index) => (index === 1 ? { ...step, slice: 1.5 } : step)) }],
+      ['muted not boolean', { ...valid, plan: valid.plan.map((step, index) => (index === 1 ? { ...step, muted: 1 } : step)) }],
+      ['seed too low', { ...valid, seed: 0 }],
+      ['seed too high', { ...valid, seed: 1_000_000 }],
+      ['intensity too high', { ...valid, intensity: 101 }],
+      ['intensity fractional', { ...valid, intensity: 45.5 }],
+      ['bpm too low', { ...valid, bpm: 39 }],
+      ['bpm too high', { ...valid, bpm: 221 }],
+      ['bpm non-integer', { ...valid, bpm: 100.5 }],
+      ['monitor not boolean', { ...valid, monitorOriginal: 'yes' }],
+    ];
+    for (const [label, value] of broken) {
+      expect(parseSpliceLabSession(JSON.stringify(value)), label).toBeNull();
+    }
+  });
+
   it('keeps the Splice Lab page wired as a separate field linked from the studio', () => {
     const root = process.cwd();
     const labHtml = fs.readFileSync(path.resolve(root, 'splice.html'), 'utf8');
@@ -271,6 +360,9 @@ describe('Splice Lab core: cutting and splicing solid patterns', () => {
     }
     // The lab boots its own engine and preview but never reads or writes studio state.
     expect(labSource).toContain('new JamEngine(');
+    expect(labSource).toContain('parseSpliceLabSession');
+    expect(labSource).toContain('serializeSpliceLabSession');
+    expect(labSource).toContain('SPLICE_LAB_STORAGE_KEY');
     expect(labSource).not.toMatch(/polyrhythm\.studio|parseProjectFile|saveStudio|localStorage\.setItem\([^)]*studio/i);
     expect(viteConfig).toMatch(/main:\s*path\.resolve\('index\.html'\)/);
     expect(viteConfig).toMatch(/splice:\s*path\.resolve\('splice\.html'\)/);

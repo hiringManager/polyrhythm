@@ -4,7 +4,7 @@
  * into a normal Groove so the existing sampled engine plays the solid hits.
  */
 
-import { cloneGroove, validateGroove } from './audio/presets';
+import { cloneGroove, getBuiltinGroove, getBuiltinMeter, validateGroove } from './audio/presets';
 import type { Groove, GrooveHit, Meter } from './types';
 
 export interface SpliceStep {
@@ -316,5 +316,90 @@ export function redoSpliceHistory(history: SpliceHistory, limit = SPLICE_HISTORY
     past: past.slice(-Math.max(1, limit)),
     present: cloneSnapshot(next),
     future: history.future.slice(1),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Separate Splice Lab session persistence                            */
+/* ------------------------------------------------------------------ */
+
+/** Its own key, separate from the studio's `polyrhythm.studio.v4`. */
+export const SPLICE_LAB_STORAGE_KEY = 'polyrhythm.spliceLab.v1';
+
+export interface SpliceLabSession {
+  version: 1;
+  sourceId: string;
+  sliceSize: number;
+  plan: SpliceStep[];
+  seed: number;
+  intensity: number;
+  bpm: number;
+  monitorOriginal: boolean;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isIntegerInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+export function serializeSpliceLabSession(session: SpliceLabSession): string {
+  return JSON.stringify({
+    version: 1,
+    sourceId: session.sourceId,
+    sliceSize: session.sliceSize,
+    plan: session.plan.map((step) => ({ slice: step.slice, muted: step.muted })),
+    seed: session.seed,
+    intensity: session.intensity,
+    bpm: session.bpm,
+    monitorOriginal: session.monitorOriginal,
+  });
+}
+
+/**
+ * Validate a stored Splice Lab session. Anything malformed, out of range, from
+ * an unknown version or pointing at a missing built-in groove/slice size is
+ * rejected as a whole, so the lab simply starts clean instead of half-restoring.
+ */
+export function parseSpliceLabSession(raw: string | null): SpliceLabSession | null {
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isPlainRecord(data) || data.version !== 1) return null;
+  if (typeof data.sourceId !== 'string') return null;
+  const groove = getBuiltinGroove(data.sourceId);
+  const meter = groove ? getBuiltinMeter(groove.meterId) : undefined;
+  if (!groove || !meter) return null;
+  const options = sliceSizeOptions(meter, groove);
+  if (!isIntegerInRange(data.sliceSize, 1, groove.hitsByStep.length) || !options.includes(data.sliceSize)) return null;
+  const total = groove.hitsByStep.length;
+  if (total % data.sliceSize !== 0) return null;
+  const sliceCount = total / data.sliceSize;
+  if (!Array.isArray(data.plan) || data.plan.length !== sliceCount) return null;
+  const plan: SpliceStep[] = [];
+  for (const entry of data.plan) {
+    if (!isPlainRecord(entry)) return null;
+    if (!isIntegerInRange(entry.slice, 0, sliceCount - 1) || typeof entry.muted !== 'boolean') return null;
+    plan.push({ slice: entry.slice, muted: entry.muted });
+  }
+  if (!isIntegerInRange(data.seed, 1, 999999)) return null;
+  if (!isIntegerInRange(data.intensity, 0, 100)) return null;
+  if (!isIntegerInRange(data.bpm, 40, 220)) return null;
+  if (typeof data.monitorOriginal !== 'boolean') return null;
+  return {
+    version: 1,
+    sourceId: data.sourceId,
+    sliceSize: data.sliceSize,
+    plan,
+    seed: data.seed,
+    intensity: data.intensity,
+    bpm: data.bpm,
+    monitorOriginal: data.monitorOriginal,
   };
 }

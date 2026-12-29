@@ -26,13 +26,16 @@ import {
   defaultSliceSize,
   generateSplicePlan,
   identitySplicePlan,
+  parseSpliceLabSession,
   redoSpliceHistory,
   reversePlan,
   rotatePlan,
+  serializeSpliceLabSession,
   shufflePlan,
   sliceGrooveHits,
   sliceSizeLabel,
   sliceSizeOptions,
+  SPLICE_LAB_STORAGE_KEY,
   stutterPlanStep,
   swapPlanSteps,
   togglePlanMute,
@@ -128,6 +131,7 @@ let activePreviewStep = -1;
 let activePadSlot = -1;
 let history: SpliceHistory = createSpliceHistory(seedValue, intensityValue, plan);
 const screenWakeLock = createScreenWakeLock();
+let saveTimer: number | null = null;
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                      */
@@ -186,6 +190,54 @@ function levelFor(velocity: number): 'ghost' | 'soft' | 'normal' | 'accent' {
   if (velocity < 0.7) return 'soft';
   if (velocity < 0.9) return 'normal';
   return 'accent';
+}
+
+/* ------------------------------------------------------------------ */
+/* Separate Splice Lab session persistence                            */
+/* ------------------------------------------------------------------ */
+
+function persistLabSession(): void {
+  try {
+    window.localStorage.setItem(
+      SPLICE_LAB_STORAGE_KEY,
+      serializeSpliceLabSession({
+        version: 1,
+        sourceId: sourceGroove.id,
+        sliceSize,
+        plan,
+        seed: seedValue,
+        intensity: intensityValue,
+        bpm,
+        monitorOriginal,
+      }),
+    );
+  } catch {
+    // Private mode or full storage: the lab still works in memory.
+  }
+}
+
+function scheduleLabSave(): void {
+  if (saveTimer !== null) window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    saveTimer = null;
+    persistLabSession();
+  }, 180);
+}
+
+function flushLabSave(): void {
+  if (saveTimer !== null) {
+    window.clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  persistLabSession();
+}
+
+function readStoredLabSession() {
+  try {
+    return parseSpliceLabSession(window.localStorage.getItem(SPLICE_LAB_STORAGE_KEY));
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -311,6 +363,21 @@ function reapplyPreviewHighlight(): void {
   for (const element of previewStepEls[activePreviewStep] ?? []) element.classList.add('is-playing');
 }
 
+/** Scroll only the preview box so the playing step stays clear of the sticky lane labels. */
+function keepPreviewStepVisible(step: number): void {
+  const head = previewStepEls[step]?.[0];
+  if (!head || previewEl.clientWidth <= 0) return;
+  const view = previewEl.getBoundingClientRect();
+  const rect = head.getBoundingClientRect();
+  const stickyLabelWidth = Math.min(104, Math.max(0, view.width - 44));
+  const leftLimit = view.left + stickyLabelWidth + 12;
+  const rightLimit = view.right - 12;
+  let delta = 0;
+  if (rect.left < leftLimit) delta = rect.left - leftLimit;
+  else if (rect.right > rightLimit) delta = rect.right - rightLimit;
+  if (delta !== 0) previewEl.scrollLeft += delta;
+}
+
 /** Highlight the slice-plan slot whose audio is playing (Spliced monitor only). */
 function setActivePadSlot(slot: number): void {
   if (activePadSlot >= 0) {
@@ -342,6 +409,7 @@ async function togglePlayPause(): Promise<void> {
     if (engine.transportState === 'playing') void screenWakeLock?.setActive(true);
     setPreviewHighlight(-1);
     setActivePadSlot(-1);
+    previewEl.scrollLeft = 0;
     syncTransportButtons();
     transportReadout.textContent = 'Starting…';
     transportSubreadout.textContent = `${sourceGroove.name} · ${bpm} BPM`;
@@ -359,6 +427,7 @@ function stopPlayback(): void {
   if (engine) engine.stop();
   setPreviewHighlight(-1);
   setActivePadSlot(-1);
+  previewEl.scrollLeft = 0;
   void screenWakeLock?.setActive(false);
   syncTransportButtons();
   renderIdleReadout();
@@ -377,6 +446,7 @@ function setBpm(next: number): void {
   bpm = clamped;
   bpmNumber.value = String(bpm);
   syncEngine();
+  scheduleLabSave();
   if (!engine || engine.transportState !== 'playing') renderIdleReadout();
 }
 
@@ -430,6 +500,7 @@ function commitPlanChange(): void {
   renderPlan();
   renderPreview();
   renderResultSummary();
+  scheduleLabSave();
 }
 
 /** Apply a new plan/seed/intensity as one undoable history step. */
@@ -497,7 +568,9 @@ function setSource(grooveId: string): void {
   sliceSizeSelect.value = String(sliceSize);
   setPreviewHighlight(-1);
   setActivePadSlot(-1);
+  previewEl.scrollLeft = 0;
   rebuildFromSource(true);
+  scheduleLabSave();
   if (!engine || engine.transportState !== 'playing') renderIdleReadout();
 }
 
@@ -507,7 +580,9 @@ function setSliceSize(size: number): void {
   sliceSize = size;
   setPreviewHighlight(-1);
   setActivePadSlot(-1);
+  previewEl.scrollLeft = 0;
   rebuildFromSource(true);
+  scheduleLabSave();
 }
 
 function readSeedInput(): number {
@@ -702,6 +777,7 @@ function renderPreview(): void {
 
   previewEl.appendChild(grid);
   reapplyPreviewHighlight();
+  if (activePreviewStep >= 0) keepPreviewStepVisible(activePreviewStep);
 }
 
 function renderResultSummary(): void {
@@ -725,6 +801,7 @@ function setMonitor(original: boolean): void {
   syncEngine();
   renderPreview();
   renderResultSummary();
+  scheduleLabSave();
   if (!engine || engine.transportState !== 'playing') renderIdleReadout();
 }
 
@@ -742,6 +819,11 @@ function wireEvents(): void {
       showToast(`Audio could not start: ${message}`, 'error');
     });
   }, { capture: true, once: true });
+
+  window.addEventListener('pagehide', flushLabSave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushLabSave();
+  });
 
   themeToggle.addEventListener('click', () => {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light', true);
@@ -768,6 +850,7 @@ function wireEvents(): void {
   seedInput.addEventListener('change', () => {
     readSeedInput();
     renderResultSummary();
+    scheduleLabSave();
   });
   intensityInput.addEventListener('input', () => {
     readIntensityInput();
@@ -836,6 +919,7 @@ function animationFrame(): void {
     if (due.length > 0) {
       const event = due[due.length - 1];
       setPreviewHighlight(event.step);
+      keepPreviewStepVisible(event.step);
       setActivePadSlot(monitorOriginal ? -1 : Math.floor(event.step / sliceSize));
       updatePlayingReadout(event.step, event.cycle);
     }
@@ -845,19 +929,37 @@ function animationFrame(): void {
 
 function boot(): void {
   applyTheme(readStoredTheme(), false);
+  const saved = readStoredLabSession();
 
   populateSourceOptions();
-  const initialId = getBuiltinGroove('fusion-44-pocket') ? 'fusion-44-pocket' : BUILTIN_GROOVES[0].id;
+  const initialId = saved?.sourceId ?? (getBuiltinGroove('fusion-44-pocket') ? 'fusion-44-pocket' : BUILTIN_GROOVES[0].id);
   sourceSelect.value = initialId;
   sourceGroove = cloneGroove(getBuiltinGroove(initialId) ?? BUILTIN_GROOVES[0]);
   meter = getBuiltinMeter(sourceGroove.meterId) ?? BUILTIN_METERS[0];
-  sliceSize = defaultSliceSize(meter, sourceGroove);
+  if (saved) {
+    sliceSize = saved.sliceSize;
+    seedValue = saved.seed;
+    intensityValue = saved.intensity;
+    bpm = saved.bpm;
+    monitorOriginal = saved.monitorOriginal;
+  } else {
+    sliceSize = defaultSliceSize(meter, sourceGroove);
+  }
   populateSliceSizeOptions();
   sliceSizeSelect.value = String(sliceSize);
   seedInput.value = String(seedValue);
   intensityInput.value = String(intensityValue);
   intensityOutput.textContent = `${intensityValue}%`;
   rebuildFromSource(true);
+  if (saved) {
+    // Restore the saved plan as the base state (undo history starts fresh).
+    plan = saved.plan.map((step) => ({ ...step }));
+    selectedIndex = -1;
+    resetHistory();
+    commitPlanChange();
+  }
+  // Saved or not, mirror the active monitor mode in the toggle/hint before the engine starts.
+  setMonitor(monitorOriginal);
 
   engine = new JamEngine(makeEnginePattern(), DRONE_OFF, { onStatus: onEngineStatus });
   wireEvents();
