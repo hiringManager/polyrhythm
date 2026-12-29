@@ -22,6 +22,7 @@ import {
   sliceGrooveHits,
   sliceSizeLabel,
   sliceSizeOptions,
+  splicePlanAnchors,
   stutterPlanStep,
   swapPlanSteps,
   togglePlanMute,
@@ -328,16 +329,113 @@ describe('Splice Lab core: cutting and splicing solid patterns', () => {
     }
   });
 
-  it('keeps the Splice Lab page wired as a separate field linked from the studio', () => {
+  it('keeps generated seeds musical: anchored bars, spaced cuts, no triple runs', () => {
+    expect(splicePlanAnchors(0)).toEqual([]);
+    expect(splicePlanAnchors(1)).toEqual([0]);
+    expect(splicePlanAnchors(2)).toEqual([0, 1]);
+    expect(splicePlanAnchors(3)).toEqual([0, 2]);
+    expect(splicePlanAnchors(4)).toEqual([0, 3]);
+    expect(splicePlanAnchors(5)).toEqual([0, 4]);
+    expect(splicePlanAnchors(6)).toEqual([0, 3, 5]);
+    expect(splicePlanAnchors(8)).toEqual([0, 4, 7]);
+    expect(splicePlanAnchors(10)).toEqual([0, 5, 9]);
+    expect(splicePlanAnchors(32)).toEqual([0, 16, 31]);
+
+    for (const sliceCount of [0, 1, 2]) {
+      for (const intensity of [0, 0.45, 1]) {
+        expect(generateSplicePlan(sliceCount, 77, intensity)).toEqual(identitySplicePlan(sliceCount));
+      }
+    }
+
+    const counts = [3, 4, 5, 6, 8, 10, 16, 32];
+    for (const sliceCount of counts) {
+      const anchors = splicePlanAnchors(sliceCount);
+      const cutCap = Math.max(1, Math.floor(sliceCount / 4));
+      for (const intensity of [0, 0.15, 0.45, 0.8, 1]) {
+        for (const seed of [1, 2, 3, 7, 42, 99, 2024, 999999]) {
+          const plan = generateSplicePlan(sliceCount, seed, intensity);
+          const label = `count ${sliceCount} seed ${seed} intensity ${intensity}`;
+          expect(plan, label).toHaveLength(sliceCount);
+          if (intensity === 0) {
+            expect(plan, label).toEqual(identitySplicePlan(sliceCount));
+            continue;
+          }
+          // Anchors keep the downbeat, bar-2 downbeat and cadence intact.
+          for (const anchor of anchors) {
+            expect(plan[anchor], `${label} anchor ${anchor}`).toEqual({ slice: anchor, muted: false });
+          }
+          const cuts = plan.filter((step) => step.muted).length;
+          const expectedMinCuts = intensity >= 0.8 ? Math.min(2, cutCap) : intensity >= 0.4 ? 1 : 0;
+          expect(cuts, `${label} cuts`).toBeGreaterThanOrEqual(expectedMinCuts);
+          expect(cuts, `${label} cut cap`).toBeLessThanOrEqual(cutCap);
+          expect(sliceCount - cuts, `${label} audible`).toBeGreaterThanOrEqual(sliceCount - cutCap);
+          // Cuts are isolated and never sit on anchors.
+          for (let index = 0; index < sliceCount; index += 1) {
+            if (plan[index].muted) {
+              expect(anchors, `${label} cut on anchor`).not.toContain(index);
+              if (index + 1 < sliceCount) expect(plan[index + 1].muted, `${label} adjacent cuts`).toBe(false);
+            }
+          }
+          // No three identical slices in a row (top score: a 60% floor).
+          let run = 1;
+          let maxRun = 1;
+          for (let index = 1; index < sliceCount; index += 1) {
+            if (!plan[index].muted && !plan[index - 1].muted && plan[index].slice === plan[index - 1].slice) {
+              run += 1;
+              maxRun = Math.max(maxRun, run);
+            } else {
+              run = 1;
+            }
+          }
+          expect(maxRun, `${label} run`).toBeLessThanOrEqual(2);
+          if (sliceCount >= 3) {
+            expect(plan, label).not.toEqual(identitySplicePlan(sliceCount));
+          }
+        }
+      }
+    }
+  });
+
+  it('makes different seeds meaningfully different at the default and high intensity', () => {
+    for (const [sliceCount, minimumDistinct, minimumHigh] of [
+      [8, 32, 26],
+      [16, 42, 36],
+      [32, 45, 42],
+    ] as Array<[number, number, number]>) {
+      const normal = new Set<string>();
+      const high = new Set<string>();
+      for (let seed = 1; seed <= 60; seed += 1) {
+        normal.add(JSON.stringify(generateSplicePlan(sliceCount, seed, 0.45)));
+        high.add(JSON.stringify(generateSplicePlan(sliceCount, seed, 0.9)));
+      }
+      expect(normal.size, `count ${sliceCount} default`).toBeGreaterThanOrEqual(minimumDistinct);
+      expect(high.size, `count ${sliceCount} high`).toBeGreaterThanOrEqual(minimumHigh);
+    }
+    // Small phrases still explore every useful edit rather than repeating one seed's answer.
+    const small = new Set<string>();
+    for (let seed = 1; seed <= 40; seed += 1) small.add(JSON.stringify(generateSplicePlan(4, seed, 0.8)));
+    expect(small.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('serves Splice Lab as the main page, links the studio, and redirects old splice.html', () => {
     const root = process.cwd();
-    const labHtml = fs.readFileSync(path.resolve(root, 'splice.html'), 'utf8');
-    const studioHtml = fs.readFileSync(path.resolve(root, 'index.html'), 'utf8');
+    const labHtml = fs.readFileSync(path.resolve(root, 'index.html'), 'utf8');
+    const studioHtml = fs.readFileSync(path.resolve(root, 'studio.html'), 'utf8');
+    const redirectHtml = fs.readFileSync(path.resolve(root, 'splice.html'), 'utf8');
     const labSource = fs.readFileSync(path.resolve(root, 'src/splice-page.ts'), 'utf8');
     const viteConfig = fs.readFileSync(path.resolve(root, 'vite.config.ts'), 'utf8');
 
     expect(labHtml).toContain('src="./src/splice-page.ts"');
-    expect(labHtml).toContain('href="./index.html"');
-    expect(studioHtml).toContain('href="./splice.html"');
+    expect(labHtml).toContain('<title>Polyrhythm — Splice Lab</title>');
+    expect(labHtml).toContain('class="lab-back" href="./studio.html"');
+    expect(labHtml).toContain('Full studio');
+    expect(studioHtml).toContain('src="./src/main.ts"');
+    expect(studioHtml).toContain('class="footer-link" href="./"');
+    expect(studioHtml).toContain('Splice Lab →');
+    expect(redirectHtml).toContain('http-equiv="refresh"');
+    expect(redirectHtml).toContain('url=./');
+    expect(redirectHtml).toContain("location.replace('./' + location.search + location.hash)");
+    expect(redirectHtml).not.toContain('src/splice-page.ts');
     for (const id of [
       'play-btn',
       'stop-btn',
@@ -365,6 +463,7 @@ describe('Splice Lab core: cutting and splicing solid patterns', () => {
     expect(labSource).toContain('SPLICE_LAB_STORAGE_KEY');
     expect(labSource).not.toMatch(/polyrhythm\.studio|parseProjectFile|saveStudio|localStorage\.setItem\([^)]*studio/i);
     expect(viteConfig).toMatch(/main:\s*path\.resolve\('index\.html'\)/);
+    expect(viteConfig).toMatch(/studio:\s*path\.resolve\('studio\.html'\)/);
     expect(viteConfig).toMatch(/splice:\s*path\.resolve\('splice\.html'\)/);
   });
 });

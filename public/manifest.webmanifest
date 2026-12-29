@@ -1,7 +1,7 @@
 {
   "name": "Polyrhythm — Drum Pattern Generator",
   "short_name": "Polyrhythm",
-  "description": "Offline drum pattern generator: 27 multi-bar grooves across 24 time signatures, sampled acoustic drums, global tempo and swing, an optional polyrhythm builder and practice drone.",
+  "description": "Offline drum pattern generator and splice lab: cut solid sampled grooves into slices, reseed and rebuild beats, plus the full studio with 27 grooves, tempo, swing, polyrhythm and practice drone.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

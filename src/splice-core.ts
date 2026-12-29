@@ -180,62 +180,242 @@ export function shufflePlan(steps: SpliceStep[], seed: number): SpliceStep[] {
 }
 
 /**
- * Deterministic cut-and-splice generator: starts from the plain slice order and
- * applies seeded swaps, duplicates, cuts, local reversals and rotations.
- * The first slice stays as the unmuted anchor and at least 60% of slots stay audible.
+ * Slots the seeded generator never moves or cuts: the downbeat anchor, the
+ * turnaround/cadence, and — for even phrases with at least three slices per
+ * half — the second bar's downbeat (the middle slice).
+ */
+export function splicePlanAnchors(sliceCount: number): number[] {
+  if (!Number.isInteger(sliceCount) || sliceCount <= 0) return [];
+  const anchors = new Set<number>([0, sliceCount - 1]);
+  const half = sliceCount / 2;
+  if (sliceCount % 2 === 0 && half >= 3 && half <= sliceCount - 2) anchors.add(half);
+  return Array.from(anchors).sort((left, right) => left - right);
+}
+
+/**
+ * Deterministic, rhythm-aware cut-and-splice generator.
+ *
+ * The source order stays the skeleton: downbeat/cadence anchors never move or
+ * get cut, edits happen inside bars or as parallel bar-to-bar motif exchanges,
+ * cuts never sit next to each other and stay within a quarter of the slots,
+ * stutters never make a three-in-a-row run, and medium/high intensity always
+ * produces at least one cut. The same seed + intensity always gives the same plan.
  */
 export function generateSplicePlan(sliceCount: number, seed: number, intensity: number): SpliceStep[] {
   const steps = identitySplicePlan(sliceCount);
-  if (sliceCount <= 1) return steps;
+  if (sliceCount <= 2) return steps;
   const amount = clamp01(intensity);
   if (amount <= 0) return steps;
-  const rng = mulberry32(seed);
-  const maxOps = Math.max(1, Math.round(sliceCount * (0.4 + amount * 1.25)));
-  const minUnmuted = Math.max(1, Math.ceil(sliceCount * 0.6));
-  const nonAnchorIndex = (): number => 1 + Math.floor(rng() * (sliceCount - 1));
-  let operations = 0;
-  let guard = 0;
-  while (operations < maxOps && guard < maxOps * 8) {
-    guard += 1;
-    const roll = rng();
-    if (roll < 0.3) {
-      // Swap two non-anchor slots.
-      const left = nonAnchorIndex();
-      const right = nonAnchorIndex();
-      [steps[left], steps[right]] = [steps[right], steps[left]];
-      operations += 1;
-    } else if (roll < 0.54) {
-      // Copy an existing slice (duplicate / splice a piece elsewhere).
-      const target = nonAnchorIndex();
-      const donor = Math.floor(rng() * sliceCount);
-      steps[target] = { slice: steps[donor].slice, muted: false };
-      operations += 1;
-    } else if (roll < 0.74) {
-      // Cut or restore a slot, keeping the anchor and 60% floor intact.
-      const target = nonAnchorIndex();
-      const audible = steps.filter((step) => !step.muted).length;
-      if (!steps[target].muted && audible > minUnmuted) steps[target] = { ...steps[target], muted: true };
-      else if (steps[target].muted) steps[target] = { ...steps[target], muted: false };
-      operations += 1;
-    } else if (roll < 0.9) {
-      // Reverse a short region inside the non-anchor part.
-      const start = nonAnchorIndex();
-      const end = Math.min(sliceCount, start + 2 + Math.floor(rng() * Math.max(1, sliceCount - start)));
-      const segment = steps.slice(start, end).reverse();
-      steps.splice(start, segment.length, ...segment);
-      operations += 1;
-    } else {
-      // Rotate the non-anchor region by one slot.
-      const region = steps.slice(1);
-      if (rng() < 0.5) region.push(region.shift() as SpliceStep);
-      else region.unshift(region.pop() as SpliceStep);
-      steps.splice(1, region.length, ...region);
-      operations += 1;
+
+  const anchors = splicePlanAnchors(sliceCount);
+  const locked = steps.map((_, index) => anchors.includes(index));
+  const regions: number[][] = [];
+  for (let index = 0; index < sliceCount; ) {
+    if (locked[index]) {
+      index += 1;
+      continue;
     }
+    const start = index;
+    while (index < sliceCount && !locked[index]) index += 1;
+    const region: number[] = [];
+    for (let slot = start; slot < index; slot += 1) region.push(slot);
+    regions.push(region);
   }
-  steps[0] = { slice: 0, muted: false };
-  for (let index = 1; index < steps.length && steps.filter((step) => !step.muted).length < minUnmuted; index += 1) {
-    if (steps[index].muted) steps[index] = { ...steps[index], muted: false };
+  const mutableSlots = regions.flat();
+  if (mutableSlots.length === 0) return steps;
+
+  const rng = mulberry32(seed);
+  const randInt = (maxExclusive: number): number => Math.floor(rng() * maxExclusive);
+  const pick = <T>(list: readonly T[]): T | undefined => (list.length > 0 ? list[randInt(list.length)] : undefined);
+  const cutCap = Math.max(1, Math.floor(sliceCount / 4));
+  const stutterCap = Math.max(1, Math.floor(sliceCount / 8));
+  const snapshot = (): SpliceStep[] => steps.map((step) => ({ ...step }));
+  const restore = (copy: SpliceStep[]): void => {
+    for (let index = 0; index < steps.length; index += 1) steps[index] = { ...copy[index] };
+  };
+  const countCuts = (): number => steps.reduce((total, step) => total + (step.muted ? 1 : 0), 0);
+  const isLegal = (): boolean => {
+    for (const anchor of anchors) {
+      if (steps[anchor].slice !== anchor || steps[anchor].muted) return false;
+    }
+    if (countCuts() > cutCap) return false;
+    let run = 1;
+    for (let index = 1; index < sliceCount; index += 1) {
+      const previous = steps[index - 1];
+      const current = steps[index];
+      if (previous.muted && current.muted) return false;
+      if (!previous.muted && !current.muted && previous.slice === current.slice) {
+        run += 1;
+        if (run >= 3) return false;
+      } else {
+        run = 1;
+      }
+    }
+    return true;
+  };
+
+  // Edits operate inside the mutable regions left between anchors.
+  const opLocalSwap = (): boolean => {
+    const region = pick(regions.filter((candidate) => candidate.length >= 2));
+    if (!region) return false;
+    const start = randInt(region.length - 1);
+    const left = region[start];
+    const right = region[start + 1];
+    [steps[left], steps[right]] = [steps[right], steps[left]];
+    return true;
+  };
+
+  const opMotifExchange = (): boolean => {
+    if (regions.length < 2) return false;
+    const firstRegionIndex = randInt(regions.length);
+    let secondRegionIndex = randInt(regions.length - 1);
+    if (secondRegionIndex >= firstRegionIndex) secondRegionIndex += 1;
+    const first = regions[firstRegionIndex];
+    const second = regions[secondRegionIndex];
+    const block = Math.min(first.length, second.length) >= 2 && rng() < 0.78 ? 2 : 1;
+    const firstOffset = randInt(first.length - block + 1);
+    const secondOffset = randInt(second.length - block + 1);
+    for (let offset = 0; offset < block; offset += 1) {
+      const left = first[firstOffset + offset];
+      const right = second[secondOffset + offset];
+      [steps[left], steps[right]] = [steps[right], steps[left]];
+    }
+    return true;
+  };
+
+  const opLocalShift = (): boolean => {
+    const region = pick(regions.filter((candidate) => candidate.length >= 3));
+    if (!region) return false;
+    const span = region.length >= 4 && rng() < 0.4 ? 4 : 3;
+    const start = randInt(region.length - span + 1);
+    const window = region.slice(start, start + span);
+    const first = steps[window[0]];
+    for (let index = 0; index < window.length - 1; index += 1) steps[window[index]] = steps[window[index + 1]];
+    steps[window[window.length - 1]] = first;
+    return true;
+  };
+
+  const opLocalReverse = (): boolean => {
+    const tripleRegion = pick(regions.filter((candidate) => candidate.length >= 3));
+    const region = tripleRegion ?? pick(regions.filter((candidate) => candidate.length >= 2));
+    if (!region) return false;
+    const span = tripleRegion ? 3 : 2;
+    const start = randInt(region.length - span + 1);
+    const window = region.slice(start, start + span);
+    const values = window.map((slot) => ({ ...steps[slot] })).reverse();
+    window.forEach((slot, index) => {
+      steps[slot] = values[index];
+    });
+    return true;
+  };
+
+  const opRepeat = (): boolean => {
+    const region = pick(regions.filter((candidate) => candidate.length >= 2));
+    if (!region) return false;
+    const donorPosition = randInt(region.length);
+    const donor = region[donorPosition];
+    if (steps[donor].muted) return false;
+    const neighbours: number[] = [];
+    if (donorPosition > 0) neighbours.push(region[donorPosition - 1]);
+    if (donorPosition < region.length - 1) neighbours.push(region[donorPosition + 1]);
+    const target = pick(neighbours);
+    if (target === undefined) return false;
+    steps[target] = { slice: steps[donor].slice, muted: false };
+    return true;
+  };
+
+  const opCut = (): boolean => {
+    if (countCuts() >= cutCap) return false;
+    const candidates = mutableSlots.filter((slot) => {
+      if (steps[slot].muted) return false;
+      const previousMuted = slot > 0 && steps[slot - 1].muted;
+      const nextMuted = slot < sliceCount - 1 && steps[slot + 1].muted;
+      return !previousMuted && !nextMuted;
+    });
+    const target = pick(candidates);
+    if (target === undefined) return false;
+    steps[target] = { ...steps[target], muted: true };
+    return true;
+  };
+
+  type GeneratorOp = { name: 'swap' | 'motif' | 'shift' | 'reverse' | 'repeat' | 'cut'; weight: number; run: () => boolean };
+  const ops: GeneratorOp[] = [
+    { name: 'swap', weight: 0.24, run: opLocalSwap },
+    { name: 'motif', weight: 0.2, run: opMotifExchange },
+    { name: 'repeat', weight: 0.17, run: opRepeat },
+    { name: 'shift', weight: 0.11, run: opLocalShift },
+    { name: 'reverse', weight: 0.1, run: opLocalReverse },
+    { name: 'cut', weight: 0.18 + amount * 0.14, run: opCut },
+  ];
+  const totalWeight = ops.reduce((total, op) => total + op.weight, 0);
+
+  const tryOp = (op: GeneratorOp): boolean => {
+    const before = snapshot();
+    if (!op.run()) {
+      restore(before);
+      return false;
+    }
+    if (!isLegal()) {
+      restore(before);
+      return false;
+    }
+    for (let index = 0; index < steps.length; index += 1) {
+      if (steps[index].slice !== before[index].slice || steps[index].muted !== before[index].muted) return true;
+    }
+    restore(before);
+    return false;
+  };
+
+  const chooseOp = (): GeneratorOp => {
+    let roll = rng() * totalWeight;
+    for (const op of ops) {
+      roll -= op.weight;
+      if (roll <= 0) return op;
+    }
+    return ops[0];
+  };
+
+  // Sparse, motif-level edits; scale with the slice count but stay bounded.
+  const maxEdits = Math.min(8, Math.max(1, Math.round((0.2 + amount * 1.1) * Math.sqrt(mutableSlots.length))));
+  const maxAttempts = maxEdits * 14;
+  let edits = 0;
+  let stutters = 0;
+  let attempts = 0;
+  while (edits < maxEdits && attempts < maxAttempts) {
+    attempts += 1;
+    const op = chooseOp();
+    if (op.name === 'repeat' && stutters >= stutterCap) continue;
+    if (!tryOp(op)) continue;
+    edits += 1;
+    if (op.name === 'repeat') stutters += 1;
+  }
+
+  // Medium intensity always cuts at least one slot; high intensity cuts two.
+  const minimumCuts = amount < 0.4 ? 0 : amount < 0.8 ? 1 : Math.min(2, cutCap);
+  const cutOp = ops.find((op) => op.name === 'cut');
+  let cutGuard = 0;
+  while (cutOp && countCuts() < minimumCuts && cutGuard < 12) {
+    cutGuard += 1;
+    if (tryOp(cutOp)) edits += 1;
+    else break;
+  }
+
+  // Never hand back the unchanged source for a non-zero intensity (sliceCount >= 3).
+  const unchanged = steps.every((step, index) => step.slice === index && !step.muted);
+  if (unchanged) {
+    const pairRegion = regions.find((region) => region.length >= 2);
+    if (pairRegion) {
+      const left = pairRegion[0];
+      const right = pairRegion[1];
+      [steps[left], steps[right]] = [steps[right], steps[left]];
+    } else if (regions.length >= 2) {
+      const left = regions[0][0];
+      const right = regions[1][0];
+      [steps[left], steps[right]] = [steps[right], steps[left]];
+    } else {
+      const only = mutableSlots[0];
+      steps[only] = { ...steps[only], muted: true };
+    }
   }
   return steps;
 }

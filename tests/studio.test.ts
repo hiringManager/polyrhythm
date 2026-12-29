@@ -1044,7 +1044,7 @@ describe('global swing, simplified pattern info and pattern editor', () => {
     const defaults = createDefaultStudioState();
     expect(defaults.swing).toBe(50);
     expect(defaults.drone.enabled).toBe(false);
-    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'studio.html'), 'utf8');
     expect(html).toMatch(/id="swing-output"[^>]*>Off<\/output>/);
     expect(html).toMatch(/id="swing-hint"[^>]*>No swing<\/span>/);
     expect(html).toMatch(/id="drone-enabled"[^>]*\/>/);
@@ -1127,7 +1127,7 @@ describe('global swing, simplified pattern info and pattern editor', () => {
     expect(body).not.toContain('groove.counting');
     expect(body).not.toContain('groove.style');
     expect(body).not.toContain('groove-badges');
-    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'studio.html'), 'utf8');
     expect(html).toContain('id="swing-slider"');
     expect(html).toContain('min="50" max="75"');
     expect(html.indexOf('id="swing-slider"')).toBeLessThan(html.indexOf('id="grid-scroll"'));
@@ -1310,7 +1310,7 @@ describe('sheet view (test feature)', () => {
   });
 
   it('adds the Sheet (test) view as a toggle without replacing the sequencer or fixing counter to rAF alone', () => {
-    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'studio.html'), 'utf8');
     expect(html).toContain('id="view-sequencer-btn"');
     expect(html).toContain('id="view-sheet-btn"');
     expect(html).toContain('id="sheet-view" class="sheet-view" hidden');
@@ -1330,7 +1330,7 @@ describe('sheet view (test feature)', () => {
 
 describe('dark default theme, full stop and sequencer number sizing', () => {
   it('ships dark mode as the default theme with an optional light toggle', () => {
-    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'studio.html'), 'utf8');
     expect(html).toContain('<html lang="en" data-theme="dark">');
     expect(html).toContain('<meta name="theme-color" content="#12110f" />');
     expect(html).toContain('id="theme-toggle"');
@@ -1385,7 +1385,9 @@ describe('dark default theme, full stop and sequencer number sizing', () => {
 describe('copy and product focus', () => {
   it('keeps the product language Western, drum-focused, properly attributed and free of accent leftovers', () => {
     const files = [
+      'studio.html',
       'index.html',
+      'splice.html',
       'README.md',
       'THIRD_PARTY_NOTICES.md',
       'package.json',
@@ -1410,7 +1412,7 @@ describe('copy and product focus', () => {
       expect(match, `${relative} contains ${match?.[0]}`).toBeNull();
     }
     // Proper attribution of the CC-BY-SA 3.0 kit in the app, public manifest and docs; no kit-dropdown leftovers.
-    for (const relative of ['index.html', 'README.md', 'THIRD_PARTY_NOTICES.md', 'public/samples/manifest.json']) {
+    for (const relative of ['studio.html', 'index.html', 'README.md', 'THIRD_PARTY_NOTICES.md', 'public/samples/manifest.json']) {
       const text = fs.readFileSync(path.resolve(process.cwd(), relative), 'utf8');
       expect(text, relative).toMatch(/AVL Drumkits/);
       expect(text, relative).toMatch(/Glen MacArthur/);
@@ -1418,7 +1420,7 @@ describe('copy and product focus', () => {
       expect(text, relative).not.toMatch(/kit-select|five selectable|drum kit dropdown|Virtuosity/i);
     }
     // One combined "Time signature & groove" picker: no redundant second Groove dropdown.
-    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'studio.html'), 'utf8');
     expect(html).toContain('Time signature &amp; groove');
     expect(html).not.toContain('groove-select');
     expect(html).not.toMatch(/>Groove<\/span>/);

@@ -6,16 +6,16 @@
     <meta name="theme-color" content="#12110f" />
     <meta
       name="description"
-      content="Offline drum pattern generator: 27 multi-bar grooves across 24 time signatures, a five-layer sampled acoustic drum kit, global tempo and swing, an optional polyrhythm builder and practice drone."
+      content="Splice Lab on the main page: cut solid sampled drum grooves into slices, reseed and rebuild them into new beats. The full drum studio lives at studio.html."
     />
-    <title>Polyrhythm — Drum Pattern Generator</title>
+    <title>Polyrhythm — Splice Lab</title>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <script type="module" src="./src/main.ts"></script>
+    <script type="module" src="./src/splice-page.ts"></script>
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to studio</a>
+    <a class="skip-link" href="#lab">Skip to splice lab</a>
 
     <div class="app-shell">
       <header class="topbar">
@@ -28,17 +28,17 @@
           </svg>
           <div class="brand-copy">
             <h1>Polyrhythm</h1>
-            <p>Drum Pattern Generator</p>
+            <p>Splice Lab</p>
           </div>
         </div>
         <div class="status-cluster">
           <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="true" title="Dark mode is on — switch to light">Dark mode</button>
-          <span id="offline-status" class="status-pill"><span class="status-led"></span><span id="offline-status-text">Checking offline cache</span></span>
           <span id="audio-status" class="status-pill is-locked" role="status" aria-live="polite"><span class="status-led"></span><span id="audio-status-text">Audio locked — press Play</span></span>
+          <a class="lab-back" href="./studio.html" title="Open the full drum studio: all 27 grooves, grid editor, polyrhythm and practice drone">Full studio →</a>
         </div>
       </header>
 
-      <section class="transport" aria-label="Transport controls">
+      <section class="transport lab-transport" aria-label="Splice Lab transport">
         <div class="transport-row">
           <div class="transport-buttons">
             <button id="play-btn" class="btn btn-play" type="button" aria-pressed="false" title="Play or pause. Space starts / stops playback.">
@@ -53,183 +53,110 @@
           </div>
 
           <div class="tempo-block">
-            <span class="micro-label" title="One global tempo · quarter-note BPM · 40–220. Never changes on its own.">Tempo</span>
+            <span class="micro-label" title="Lab tempo only · 40–220 BPM · does not change the studio.">Tempo</span>
             <div class="tempo-row">
-              <input id="bpm-number" class="tempo-number" type="number" min="40" max="220" step="1" value="100" inputmode="numeric" aria-label="Global tempo in quarter-note beats per minute" />
+              <input id="bpm-number" class="tempo-number" type="number" min="40" max="220" step="1" value="100" inputmode="numeric" aria-label="Lab tempo in quarter-note beats per minute" />
               <span class="tempo-unit">BPM</span>
               <button id="bpm-down" class="btn btn-mini" type="button" aria-label="Decrease tempo by one BPM">−</button>
               <button id="bpm-up" class="btn btn-mini" type="button" aria-label="Increase tempo by one BPM">+</button>
-              <button id="bpm-tap" class="btn btn-mini btn-tap" type="button" title="Tap four times at the tempo you want">Tap</button>
             </div>
-            <input id="bpm-slider" class="tempo-slider" type="range" min="40" max="220" step="1" value="100" aria-label="Global tempo in quarter-note BPM" />
           </div>
 
-          <div class="swing-block">
-            <label class="field-label" for="swing-slider" title="Delays every second 16th inside each bar; resets on bar lines.">Swing <output id="swing-output" for="swing-slider">Off</output></label>
-            <input id="swing-slider" class="swing-slider" type="range" min="50" max="75" step="1" value="50" aria-label="Global swing amount, 50 percent off (straight) to 75 percent heavy swing" />
-            <span id="swing-hint" class="field-hint">No swing</span>
+          <div class="monitor-block">
+            <span class="micro-label" title="Spliced plays the cut-up beat · Original plays the untouched source. Switching is live and never changes the plan.">Monitor</span>
+            <div class="view-toggle" role="group" aria-label="Monitor which beat plays">
+              <button id="monitor-splice-btn" class="view-toggle-btn is-active" type="button" aria-pressed="true" title="Hear the cut-and-spliced result">Spliced</button>
+              <button id="monitor-source-btn" class="view-toggle-btn" type="button" aria-pressed="false" title="Hear the untouched source beat">Original</button>
+            </div>
           </div>
-
-          <label class="master-block field slider-field">
-            <span class="field-label">Master <output id="master-output">82%</output></span>
-            <input id="master-volume" type="range" min="0" max="1" step="0.01" value="0.82" />
-          </label>
 
           <div class="transport-readout" aria-live="off">
             <span class="micro-label">Position</span>
-            <strong id="transport-readout">Ready when you are</strong>
+            <strong id="transport-readout">Ready</strong>
           </div>
         </div>
-        <div class="cycle-progress" aria-hidden="true"><div id="cycle-progress-fill" class="cycle-progress-fill"></div></div>
       </section>
 
-      <main id="main" class="layout">
-        <section class="panel pattern-panel" aria-labelledby="pattern-title">
+      <main id="lab" class="lab-layout">
+        <section class="panel lab-panel" aria-labelledby="source-title">
           <header class="panel-head">
             <div class="heading-row">
-              <h2 id="pattern-title">Drum pattern</h2>
+              <h2 id="source-title">1 · Source beat</h2>
               <span class="tip">
-                <button type="button" class="tip-btn" aria-label="Pattern grid help" aria-expanded="false" aria-controls="tip-pattern">?</button>
-                <span class="tip-bubble" id="tip-pattern" role="tooltip"><span id="grid-help">Each column is one grid step. Dim cells are ghost notes. Click a cell to toggle a hit; Shift-click clears.</span></span>
+                <button type="button" class="tip-btn" aria-label="Source beat help" aria-expanded="false" aria-controls="tip-source">?</button>
+                <span class="tip-bubble" id="tip-source" role="tooltip">Solid studio grooves cut at grid-step boundaries; full drum samples stay intact. Generate keeps downbeats and the turnaround anchored, edits motifs inside or between bars, spaces isolated cuts apart and never repeats a slice three times. Same seed + intensity always gives the same splice.</span>
               </span>
             </div>
           </header>
-
-          <div class="pattern-controls">
+          <div class="lab-source-grid">
             <label class="field">
-              <span class="field-label">Time signature &amp; groove</span>
-              <select id="preset-select"></select>
+              <span class="field-label">Source groove</span>
+              <select id="splice-source" title="Pick one of the 27 built-in solid drum grooves to slice."></select>
+            </label>
+            <label class="field">
+              <span class="field-label">Slice size</span>
+              <select id="slice-size" title="Slices cut the whole phrase into equal blocks at grid-step boundaries."></select>
+            </label>
+            <label class="field">
+              <span class="field-label">Seed</span>
+              <input id="splice-seed" type="number" min="1" max="999999" step="1" value="4821" title="Same seed + intensity = same splice plan." />
+            </label>
+            <label class="field slider-field">
+              <span class="field-label" title="0% keeps the source order; higher values cut, repeat and re-splice more slots.">Cutup intensity <output id="splice-intensity-output" for="splice-intensity">45%</output></span>
+              <input id="splice-intensity" type="range" min="0" max="100" step="1" value="45" />
             </label>
           </div>
-
-          <div id="groove-info" class="groove-info"></div>
-
-          <details id="poly-section" class="edit-panel poly-panel">
-            <summary><span>Polyrhythm</span><span id="poly-badge" class="panel-badge">Off</span></summary>
-            <div class="edit-body">
-              <div class="inline-controls">
-                <label class="visually-hidden" for="ratio-select">Polyrhythm setting</label>
-                <select id="ratio-select"></select>
-                <button id="ratio-build" class="btn btn-small" type="button">Build</button>
-              </div>
-              <p id="ratio-hint" class="field-hint">No polyrhythm.</p>
-              <div id="custom-ratio" class="custom-ratio">
-                <label for="ratio-a">A <input id="ratio-a" type="number" min="2" max="8" step="1" value="3" /></label>
-                <span class="ratio-colon">:</span>
-                <label for="ratio-b">B <input id="ratio-b" type="number" min="2" max="8" step="1" value="4" /></label>
-                <button id="ratio-custom-build" class="btn btn-small" type="button">Build A:B</button>
-              </div>
-            </div>
-          </details>
-
-          <div class="grid-toolbar">
-            <div class="grid-toolbar-actions">
-              <div class="view-toggle" role="group" aria-label="Pattern view">
-                <button id="view-sequencer-btn" class="view-toggle-btn is-active" type="button" aria-pressed="true" title="Editable step grid">Sequencer</button>
-                <button id="view-sheet-btn" class="view-toggle-btn" type="button" aria-pressed="false" title="Read-only staff notation test view">Sheet <span class="test-tag">test</span></button>
-              </div>
-              <button id="reset-groove-btn" class="btn btn-small btn-quiet" type="button" title="Restore the authored built-in pattern">Reset groove</button>
-            </div>
+          <div class="lab-actions">
+            <button id="generate-btn" class="btn btn-small btn-primary" type="button" title="Build a deterministic cutup from the seed and intensity.">Generate splice</button>
+            <button id="roll-seed-btn" class="btn btn-small" type="button" title="Advance the seed by one and regenerate.">Roll seed +1</button>
           </div>
-
-          <div id="grid-scroll" class="grid-scroll" role="region" tabindex="0" aria-label="Drum pattern grid. Scroll horizontally to reach all steps.">
-            <div id="lane-grid" class="lane-grid"></div>
-          </div>
-
-          <div id="sheet-view" class="sheet-view" hidden></div>
-
-          <details id="edit-pattern" class="edit-panel">
-            <summary><span>Edit pattern</span><span class="panel-badge">Lanes &amp; meter</span></summary>
-            <div class="edit-body">
-              <div class="edit-block">
-                <h3>Lanes</h3>
-                <div class="lane-adder">
-                  <label class="field">
-                    <span class="field-label">Instrument lane</span>
-                    <select id="add-lane-select"></select>
-                  </label>
-                  <button id="add-lane-btn" class="btn btn-small" type="button">Add lane</button>
-                </div>
-                <p id="add-lane-hint" class="field-hint">Adds an empty row.</p>
-              </div>
-
-              <div class="edit-block">
-                <h3>Meter</h3>
-                <form id="meter-form" novalidate>
-                  <div class="editor-grid">
-                    <label class="field">
-                      <span class="field-label">Pulse note</span>
-                      <select id="editor-beat-unit">
-                        <option value="4">Quarter note</option>
-                        <option value="8">Eighth note</option>
-                        <option value="16">Sixteenth note</option>
-                      </select>
-                    </label>
-                    <label class="field">
-                      <span class="field-label">Grid</span>
-                      <select id="editor-subdivision"></select>
-                    </label>
-                    <label class="field">
-                      <span class="field-label">Groups in pulses</span>
-                      <input id="editor-groups" type="text" inputmode="numeric" placeholder="3+2" autocomplete="off" aria-describedby="editor-preview" />
-                    </label>
-                  </div>
-                  <div id="editor-preview" class="editor-preview" aria-live="polite"></div>
-                  <div class="editor-actions">
-                    <button id="editor-apply" class="btn btn-small btn-primary" type="submit" title="Rebuilds a one-bar starter pattern. Tempo and swing stay as they are.">Apply meter</button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          </details>
+          <p id="source-summary" class="lab-summary"></p>
         </section>
 
-        <aside class="side-stack">
-          <details id="drone-section" class="panel drone-panel">
-            <summary title="Root + fifth + octave practice pad. Off by default.">
-              <span class="summary-title">Optional drone</span>
-              <span id="drone-badge" class="panel-badge">Off</span>
-            </summary>
-            <div class="drone-body">
-              <label class="switch" for="drone-enabled">
-                <input id="drone-enabled" type="checkbox" />
-                <span class="switch-track" aria-hidden="true"></span>
-                <span id="drone-enabled-label" class="switch-label">Off</span>
-              </label>
-              <label class="field">
-                <span class="field-label">Root note</span>
-                <select id="drone-root"></select>
-              </label>
-              <div class="drone-sliders">
-                <label class="field slider-field">
-                  <span class="field-label">Level <output id="drone-level-output" for="drone-level">45%</output></span>
-                  <input id="drone-level" type="range" min="0" max="1" step="0.01" value="0.45" />
-                </label>
-                <label class="field slider-field">
-                  <span class="field-label">Brightness <output id="drone-brightness-output" for="drone-brightness">55%</output></span>
-                  <input id="drone-brightness" type="range" min="0" max="1" step="0.01" value="0.55" />
-                </label>
-                <label class="field slider-field">
-                  <span class="field-label">LFO swell <output id="drone-lfo-output" for="drone-lfo">40%</output></span>
-                  <input id="drone-lfo" type="range" min="0" max="1" step="0.01" value="0.4" />
-                </label>
-                <label class="field slider-field">
-                  <span class="field-label">Duck on kick <output id="drone-duck-output" for="drone-duck">22%</output></span>
-                  <input id="drone-duck" type="range" min="0" max="0.6" step="0.01" value="0.22" />
-                </label>
-              </div>
-              <p id="drone-readout" class="drone-readout"></p>
+        <section class="panel lab-panel" aria-labelledby="plan-title">
+          <header class="panel-head">
+            <div class="heading-row">
+              <h2 id="plan-title">2 · Cut &amp; splice</h2>
+              <span class="tip">
+                <button type="button" class="tip-btn" aria-label="Cut and splice help" aria-expanded="false" aria-controls="tip-plan">?</button>
+                <span class="tip-bubble" id="tip-plan" role="tooltip">Tap one pad, then another, to swap their slices. Select a pad, then Cut/Restore it or Stutter it into the next slot. Rotate, Reverse, Shuffle and Reset act on the whole plan. Undo/Redo: toolbar, Ctrl/⌘+Z, Shift+Ctrl/⌘+Z or Ctrl+Y. Changing source or slice size starts fresh history.</span>
+              </span>
             </div>
-          </details>
-        </aside>
+          </header>
+          <div class="lab-toolbar">
+            <button id="undo-btn" class="btn btn-small" type="button" title="Undo (Ctrl/Cmd+Z)" aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo</button>
+            <button id="redo-btn" class="btn btn-small" type="button" title="Redo (Shift+Ctrl/Cmd+Z or Ctrl+Y)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled>Redo</button>
+            <button id="rotate-left-btn" class="btn btn-small" type="button" title="Shift the slice order one slot left.">Rotate ←</button>
+            <button id="rotate-right-btn" class="btn btn-small" type="button" title="Shift the slice order one slot right.">Rotate →</button>
+            <button id="reverse-btn" class="btn btn-small" type="button" title="Reverse the slice order.">Reverse</button>
+            <button id="shuffle-btn" class="btn btn-small" type="button" title="Shuffle the slice order.">Shuffle</button>
+            <button id="cut-toggle-btn" class="btn btn-small" type="button" title="Mute or restore the selected slot." disabled>Cut selected</button>
+            <button id="stutter-btn" class="btn btn-small" type="button" title="Copy the selected slice into the next slot." disabled>Stutter → next</button>
+            <button id="reset-plan-btn" class="btn btn-small btn-quiet" type="button" title="Restore the original slice order.">Reset slices</button>
+          </div>
+          <div id="slice-plan" class="slice-plan" role="group" aria-label="Slice plan"></div>
+          <p id="plan-status" class="visually-hidden" aria-live="polite"></p>
+        </section>
+
+        <section class="panel lab-panel" aria-labelledby="result-title">
+          <header class="panel-head">
+            <div class="heading-row">
+              <h2 id="result-title">3 · Resulting beat</h2>
+              <span class="tip">
+                <button type="button" class="tip-btn" aria-label="Resulting beat help" aria-expanded="false" aria-controls="tip-result">?</button>
+                <span class="tip-bubble" id="tip-result" role="tooltip">Read-only step grid of the monitored beat. Switch Monitor to Original to compare with the untouched source; the preview auto-scrolls to keep the playing step in view.</span>
+              </span>
+            </div>
+          </header>
+          <div id="splice-preview" class="splice-preview-scroll" role="region" tabindex="0" aria-label="Resulting beat grid. Scroll horizontally to reach all steps."></div>
+          <p id="result-summary" class="lab-summary"></p>
+        </section>
       </main>
 
       <footer class="footer">
-        <span>Space: play / stop</span>
-        <a class="footer-link" href="./splice.html">Splice Lab (test field) →</a>
         <span class="tip tip-up footer-tip">
-          <button type="button" class="tip-btn" aria-label="About Polyrhythm" aria-expanded="false" aria-controls="tip-about">?</button>
-          <span class="tip-bubble" id="tip-about" role="tooltip">24 PPQN · 27 grooves · 25 meters · 25 ms scheduler / 100 ms lookahead · Works offline. Space plays and stops outside controls.</span>
+          <button type="button" class="tip-btn" aria-label="About Splice Lab" aria-expanded="false" aria-controls="tip-lab">?</button>
+          <span class="tip-bubble" id="tip-lab" role="tooltip">Splice Lab · main page · separate from the studio's state and settings · same sampled drums and engine · session saved only under polyrhythm.spliceLab.v1 · Space plays and stops outside controls.</span>
         </span>
         <p class="footer-credit">Drum samples: AVL Drumkits — Red Zeppelin by Glen MacArthur (CC-BY-SA 3.0). Converted WAVs are derivatives under the same licence; see THIRD_PARTY_NOTICES.md.</p>
       </footer>
@@ -237,7 +164,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <noscript>
-      <div class="noscript">Polyrhythm needs JavaScript and Web Audio to run.</div>
+      <div class="noscript">Splice Lab needs JavaScript and Web Audio to run.</div>
     </noscript>
   </body>
 </html>

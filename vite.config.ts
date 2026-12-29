@@ -120,6 +120,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: path.resolve('index.html'),
+        studio: path.resolve('studio.html'),
         splice: path.resolve('splice.html'),
       },
     },
