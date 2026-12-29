@@ -1502,7 +1502,9 @@ function wireEvents(): void {
     if (event.code !== 'Space' && event.key !== ' ') return;
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest('input, select, textarea, button, summary, a, [contenteditable="true"]')) return;
+    if (target?.closest('input, select, textarea, summary, a, [contenteditable="true"]')) return;
+    // Space on the Play button itself is play/stop, not the browser's native Pause click.
+    if (target?.closest('button') && !target.closest('#play-btn')) return;
     event.preventDefault();
     handleSpaceShortcut();
   });

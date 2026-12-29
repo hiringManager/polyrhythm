@@ -17,15 +17,18 @@ describe('compact UI and keyboard transport', () => {
     const mainSpaceListener = mainSource.slice(mainSpaceMarker, mainSpaceEnd);
     expect(mainSpaceListener).toContain('handleSpaceShortcut();');
     expect(mainSpaceListener).not.toContain('handlePlayPause');
+    expect(mainSpaceListener).toContain("target.closest('#play-btn')");
 
     const labShortcut = labSource.match(/function handleSpaceShortcut\(\): void \{[\s\S]*?\n\}/)?.[0] ?? '';
     expect(labShortcut).toContain("if (engine.transportState === 'stopped')");
     expect(labShortcut).toContain('void togglePlayPause();');
     expect(labShortcut).toContain('stopPlayback();');
     const labSpaceMarker = labSource.indexOf("if (event.code !== 'Space'");
-    const labSpaceListener = labSource.slice(labSpaceMarker, labSpaceMarker + 380);
+    const labSpaceEnd = labSource.indexOf('function handleSpaceShortcut', labSpaceMarker);
+    const labSpaceListener = labSource.slice(labSpaceMarker, labSpaceEnd);
     expect(labSpaceListener).toContain('handleSpaceShortcut();');
     expect(labSpaceListener).not.toContain('togglePlayPause');
+    expect(labSpaceListener).toContain("!target.closest('#play-btn')");
 
     expect(studioHtml).toContain('Space: play / stop');
     expect(studioHtml).not.toContain('play / pause');
