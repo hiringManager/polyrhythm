@@ -41,19 +41,19 @@
       <section class="transport" aria-label="Transport controls">
         <div class="transport-row">
           <div class="transport-buttons">
-            <button id="play-btn" class="btn btn-play" type="button" aria-pressed="false">
+            <button id="play-btn" class="btn btn-play" type="button" aria-pressed="false" title="Play or pause. Space starts / stops playback.">
               <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
               <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" /></svg>
               <span id="play-btn-label">Play</span>
             </button>
-            <button id="stop-btn" class="btn btn-stop" type="button" aria-label="Stop and reset to step 1" title="Stop (reset to step 1)">
+            <button id="stop-btn" class="btn btn-stop" type="button" aria-label="Stop and reset to step 1" title="Stop and reset to step 1 (Space when playing)">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" fill="currentColor" /></svg>
               <span>Stop</span>
             </button>
           </div>
 
           <div class="tempo-block">
-            <span class="micro-label">Tempo</span>
+            <span class="micro-label" title="One global tempo · quarter-note BPM · 40–220. Never changes on its own.">Tempo</span>
             <div class="tempo-row">
               <input id="bpm-number" class="tempo-number" type="number" min="40" max="220" step="1" value="100" inputmode="numeric" aria-label="Global tempo in quarter-note beats per minute" />
               <span class="tempo-unit">BPM</span>
@@ -62,11 +62,10 @@
               <button id="bpm-tap" class="btn btn-mini btn-tap" type="button" title="Tap four times at the tempo you want">Tap</button>
             </div>
             <input id="bpm-slider" class="tempo-slider" type="range" min="40" max="220" step="1" value="100" aria-label="Global tempo in quarter-note BPM" />
-            <span id="bpm-hint" class="field-hint">One global tempo · quarter-note BPM · 40–220</span>
           </div>
 
           <div class="swing-block">
-            <label class="field-label" for="swing-slider">Swing <output id="swing-output" for="swing-slider">Off</output></label>
+            <label class="field-label" for="swing-slider" title="Delays every second 16th inside each bar; resets on bar lines.">Swing <output id="swing-output" for="swing-slider">Off</output></label>
             <input id="swing-slider" class="swing-slider" type="range" min="50" max="75" step="1" value="50" aria-label="Global swing amount, 50 percent off (straight) to 75 percent heavy swing" />
             <span id="swing-hint" class="field-hint">No swing</span>
           </div>
@@ -78,8 +77,7 @@
 
           <div class="transport-readout" aria-live="off">
             <span class="micro-label">Position</span>
-            <strong id="transport-readout">Ready</strong>
-            <span id="transport-subreadout" class="field-hint">Press Play to start the groove.</span>
+            <strong id="transport-readout">Ready when you are</strong>
           </div>
         </div>
         <div class="cycle-progress" aria-hidden="true"><div id="cycle-progress-fill" class="cycle-progress-fill"></div></div>
@@ -88,9 +86,12 @@
       <main id="main" class="layout">
         <section class="panel pattern-panel" aria-labelledby="pattern-title">
           <header class="panel-head">
-            <div>
+            <div class="heading-row">
               <h2 id="pattern-title">Drum pattern</h2>
-              <p class="panel-sub">Click a cell to toggle a hit; Shift-click clears.</p>
+              <span class="tip">
+                <button type="button" class="tip-btn" aria-label="Pattern grid help" aria-expanded="false" aria-controls="tip-pattern">?</button>
+                <span class="tip-bubble" id="tip-pattern" role="tooltip"><span id="grid-help">Each column is one grid step. Dim cells are ghost notes. Click a cell to toggle a hit; Shift-click clears.</span></span>
+              </span>
             </div>
           </header>
 
@@ -111,7 +112,7 @@
                 <select id="ratio-select"></select>
                 <button id="ratio-build" class="btn btn-small" type="button">Build</button>
               </div>
-              <p id="ratio-hint" class="field-hint">No polyrhythm — straight time signatures only. Pick a ratio and press Build to switch.</p>
+              <p id="ratio-hint" class="field-hint">No polyrhythm.</p>
               <div id="custom-ratio" class="custom-ratio">
                 <label for="ratio-a">A <input id="ratio-a" type="number" min="2" max="8" step="1" value="3" /></label>
                 <span class="ratio-colon">:</span>
@@ -122,13 +123,12 @@
           </details>
 
           <div class="grid-toolbar">
-            <p id="grid-help" class="grid-help">Each column is one grid step. Dim cells are ghost notes.</p>
             <div class="grid-toolbar-actions">
               <div class="view-toggle" role="group" aria-label="Pattern view">
-                <button id="view-sequencer-btn" class="view-toggle-btn is-active" type="button" aria-pressed="true">Sequencer</button>
-                <button id="view-sheet-btn" class="view-toggle-btn" type="button" aria-pressed="false">Sheet <span class="test-tag">test</span></button>
+                <button id="view-sequencer-btn" class="view-toggle-btn is-active" type="button" aria-pressed="true" title="Editable step grid">Sequencer</button>
+                <button id="view-sheet-btn" class="view-toggle-btn" type="button" aria-pressed="false" title="Read-only staff notation test view">Sheet <span class="test-tag">test</span></button>
               </div>
-              <button id="reset-groove-btn" class="btn btn-small btn-quiet" type="button">Reset groove</button>
+              <button id="reset-groove-btn" class="btn btn-small btn-quiet" type="button" title="Restore the authored built-in pattern">Reset groove</button>
             </div>
           </div>
 
@@ -150,7 +150,7 @@
                   </label>
                   <button id="add-lane-btn" class="btn btn-small" type="button">Add lane</button>
                 </div>
-                <p id="add-lane-hint" class="field-hint">Adds an empty row to the grid; click its cells to place hits.</p>
+                <p id="add-lane-hint" class="field-hint">Adds an empty row.</p>
               </div>
 
               <div class="edit-block">
@@ -176,8 +176,7 @@
                   </div>
                   <div id="editor-preview" class="editor-preview" aria-live="polite"></div>
                   <div class="editor-actions">
-                    <button id="editor-apply" class="btn btn-small btn-primary" type="submit">Apply meter</button>
-                    <span class="field-hint">Rebuilds a one-bar starter pattern. Tempo and swing stay as they are.</span>
+                    <button id="editor-apply" class="btn btn-small btn-primary" type="submit" title="Rebuilds a one-bar starter pattern. Tempo and swing stay as they are.">Apply meter</button>
                   </div>
                 </form>
               </div>
@@ -187,12 +186,11 @@
 
         <aside class="side-stack">
           <details id="drone-section" class="panel drone-panel">
-            <summary>
+            <summary title="Root + fifth + octave practice pad. Off by default.">
               <span class="summary-title">Optional drone</span>
               <span id="drone-badge" class="panel-badge">Off</span>
             </summary>
             <div class="drone-body">
-              <p class="panel-sub">Root + fifth + octave pad for practice. Off by default.</p>
               <label class="switch" for="drone-enabled">
                 <input id="drone-enabled" type="checkbox" />
                 <span class="switch-track" aria-hidden="true"></span>
@@ -227,11 +225,12 @@
       </main>
 
       <footer class="footer">
-        <span>24 PPQN · 27 grooves · 25 meters</span>
-        <span>25 ms scheduler / 100 ms lookahead</span>
-        <span>Space: play / pause (outside a control)</span>
-        <span>Works offline</span>
+        <span>Space: play / stop</span>
         <a class="footer-link" href="./splice.html">Splice Lab (test field) →</a>
+        <span class="tip tip-up footer-tip">
+          <button type="button" class="tip-btn" aria-label="About Polyrhythm" aria-expanded="false" aria-controls="tip-about">?</button>
+          <span class="tip-bubble" id="tip-about" role="tooltip">24 PPQN · 27 grooves · 25 meters · 25 ms scheduler / 100 ms lookahead · Works offline. Space plays and stops outside controls.</span>
+        </span>
         <p class="footer-credit">Drum samples: AVL Drumkits — Red Zeppelin by Glen MacArthur (CC-BY-SA 3.0). Converted WAVs are derivatives under the same licence; see THIRD_PARTY_NOTICES.md.</p>
       </footer>
     </div>

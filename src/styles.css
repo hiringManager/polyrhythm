@@ -429,6 +429,134 @@ h3 {
   flex: 0 0 auto;
 }
 
+/* ---------- Help tips (bubble is hover/focus/tap only) ---------- */
+
+.heading-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+}
+
+.heading-row h2 {
+  margin: 0;
+}
+
+.tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.tip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.tip-btn:hover,
+.tip.is-open .tip-btn {
+  border-color: var(--ink-soft);
+  background: var(--paper-3);
+  color: var(--ink);
+}
+
+.tip-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.tip-bubble {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 80;
+  width: max-content;
+  max-width: min(310px, calc(100vw - 36px));
+  padding: 9px 11px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-3px);
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
+}
+
+.tip.tip-end .tip-bubble {
+  right: 0;
+  left: auto;
+}
+
+.tip.tip-up .tip-bubble {
+  top: auto;
+  bottom: calc(100% + 8px);
+  transform: translateY(3px);
+}
+
+.tip.is-open .tip-bubble,
+.tip-btn:focus-visible + .tip-bubble {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+@media (hover: hover) {
+  .tip:hover .tip-bubble {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+}
+
+/* On phones/touch screens the help bubble becomes a fixed bottom sheet, never clipped. */
+@media (max-width: 700px), (hover: none) {
+  .tip-bubble,
+  .tip.tip-up .tip-bubble {
+    position: fixed;
+    top: auto;
+    right: 12px;
+    bottom: 16px;
+    left: 12px;
+    z-index: 120;
+    width: auto;
+    max-width: none;
+    transform: translateY(8px);
+  }
+
+  .tip.is-open .tip-bubble,
+  .tip-btn:focus-visible + .tip-bubble {
+    transform: none;
+  }
+}
+
 /* ---------- Transport ---------- */
 
 .transport {
@@ -856,6 +984,7 @@ input::placeholder {
   justify-content: flex-end;
   gap: 8px;
   flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .view-toggle {
@@ -1859,6 +1988,7 @@ input::placeholder {
 
   .grid-toolbar-actions {
     justify-content: flex-start;
+    margin-left: 0;
   }
 
   .sheet-head {
@@ -2015,6 +2145,12 @@ input::placeholder {
     align-items: center;
     min-height: 44px;
     padding: 0 4px;
+  }
+
+  .tip-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 13px;
   }
 }
 

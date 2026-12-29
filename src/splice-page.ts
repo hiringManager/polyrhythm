@@ -45,6 +45,7 @@ import {
   type SpliceLabSnapshot,
   type SpliceStep,
 } from './splice-core';
+import { initTooltips } from './tooltip';
 import { createScreenWakeLock } from './wake-lock';
 import type { DroneSettings, EnginePattern, EngineStatus, Groove, Meter, TransportStateName } from './types';
 
@@ -67,9 +68,7 @@ const bpmDown = byId<HTMLButtonElement>('bpm-down');
 const bpmUp = byId<HTMLButtonElement>('bpm-up');
 const monitorSpliceBtn = byId<HTMLButtonElement>('monitor-splice-btn');
 const monitorSourceBtn = byId<HTMLButtonElement>('monitor-source-btn');
-const monitorHint = byId<HTMLSpanElement>('monitor-hint');
 const transportReadout = byId<HTMLElement>('transport-readout');
-const transportSubreadout = byId<HTMLSpanElement>('transport-subreadout');
 
 const sourceSelect = byId<HTMLSelectElement>('splice-source');
 const sliceSizeSelect = byId<HTMLSelectElement>('slice-size');
@@ -321,11 +320,9 @@ function renderIdleReadout(): void {
   const state: TransportStateName = engine ? engine.transportState : 'stopped';
   if (state === 'paused') {
     transportReadout.textContent = 'Paused';
-    transportSubreadout.textContent = `${monitorOriginal ? 'Original' : 'Spliced'} · ${bpm} BPM · press Play to resume`;
     return;
   }
   transportReadout.textContent = 'Ready';
-  transportSubreadout.textContent = `${sourceGroove.name} · ${bpm} BPM · press Play.`;
 }
 
 function updatePlayingReadout(step: number, cycle: number): void {
@@ -333,7 +330,6 @@ function updatePlayingReadout(step: number, cycle: number): void {
   const bar = Math.floor(step / barLen) + 1;
   const local = step % barLen;
   transportReadout.textContent = `Cycle ${cycle + 1} · Bar ${bar} · Step ${local + 1} / ${barLen}`;
-  transportSubreadout.textContent = `${monitorOriginal ? 'Original' : 'Spliced'} · ${meter.metricLabel} · ${bpm} BPM`;
 }
 
 function syncTransportButtons(): void {
@@ -412,7 +408,6 @@ async function togglePlayPause(): Promise<void> {
     previewEl.scrollLeft = 0;
     syncTransportButtons();
     transportReadout.textContent = 'Starting…';
-    transportSubreadout.textContent = `${sourceGroove.name} · ${bpm} BPM`;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     showToast(`Audio could not start: ${message}`, 'error');
@@ -634,7 +629,7 @@ function describeSlice(block: SliceBlock): string {
 function renderSourceSummary(): void {
   const total = grooveLength(sourceGroove);
   const count = sourceSlices.length;
-  sourceSummary.textContent = `${sourceGroove.name} · ${meter.metricLabel} · ${sourceGroove.bars} bar${sourceGroove.bars === 1 ? '' : 's'} · ${total} steps · ${count} slice${count === 1 ? '' : 's'} of ${sliceSizeLabel(sliceSize, meter, sourceGroove).toLowerCase()}.`;
+  sourceSummary.textContent = `${sourceGroove.bars} bar${sourceGroove.bars === 1 ? '' : 's'} · ${total} steps · ${count} slice${count === 1 ? '' : 's'} × ${sliceSize} step${sliceSize === 1 ? '' : 's'}`;
 }
 
 function renderPlan(): void {
@@ -675,12 +670,11 @@ function updatePlanControls(): void {
   cutToggleBtn.textContent = selected?.muted ? 'Restore selected' : 'Cut selected';
   stutterBtn.disabled = !selected || selectedIndex >= plan.length - 1;
   const cuts = plan.filter((step) => step.muted).length;
+  const cutLabel = `${cuts} cut slot${cuts === 1 ? '' : 's'}`;
   if (selected && selectedIndex >= 0) {
-    planStatusEl.textContent = `Selected slot ${selectedIndex + 1}: source slice ${selected.slice + 1}${selected.muted ? ' (cut)' : ''}. Click another pad to swap, or use Cut / Stutter. ${cuts} cut slot${cuts === 1 ? '' : 's'} total.`;
+    planStatusEl.textContent = `Slot ${selectedIndex + 1} selected: source slice ${selected.slice + 1}${selected.muted ? ', cut' : ''}. ${cutLabel}.`;
   } else {
-    planStatusEl.textContent = plan.length > 1
-      ? `Click one pad then another to swap their slices. ${cuts} cut slot${cuts === 1 ? '' : 's'} total.`
-      : 'Select the pad to cut it.';
+    planStatusEl.textContent = `${cutLabel}.`;
   }
   syncHistoryButtons();
 }
@@ -782,8 +776,7 @@ function renderPreview(): void {
 
 function renderResultSummary(): void {
   const cuts = plan.filter((step) => step.muted).length;
-  const total = grooveLength(monitorOriginal ? sourceGroove : splicedGroove);
-  resultSummary.textContent = `Monitoring ${monitorOriginal ? 'original source' : 'spliced beat'} · ${total} steps · ${meter.metricLabel} · ${cuts} of ${plan.length} slots cut · seed ${seedValue} · intensity ${intensityValue}%.`;
+  resultSummary.textContent = `${monitorOriginal ? 'Original' : 'Spliced'} · ${cuts}/${plan.length} cut · seed ${seedValue} · ${intensityValue}%`;
 }
 
 function setMonitor(original: boolean): void {
@@ -792,7 +785,6 @@ function setMonitor(original: boolean): void {
   monitorSpliceBtn.setAttribute('aria-pressed', String(!original));
   monitorSourceBtn.classList.toggle('is-active', original);
   monitorSourceBtn.setAttribute('aria-pressed', String(original));
-  monitorHint.textContent = original ? 'Hear the untouched source beat' : 'Hear the cut-and-spliced result';
   if (original) {
     setActivePadSlot(-1);
   } else if (engine && engine.transportState === 'playing' && activePreviewStep >= 0) {
@@ -810,6 +802,7 @@ function setMonitor(original: boolean): void {
 /* ------------------------------------------------------------------ */
 
 function wireEvents(): void {
+  initTooltips();
   // First-gesture preload: click fires after mobile browsers grant user activation,
   // unlike pointerdown/touchstart, so the first Play tap starts reliably.
   window.addEventListener('click', () => {
@@ -909,8 +902,18 @@ function wireEvents(): void {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (target instanceof Element && target.closest('input, select, textarea, button, summary, a, [contenteditable="true"]')) return;
     event.preventDefault();
-    void togglePlayPause();
+    handleSpaceShortcut();
   });
+}
+
+/** Space starts from stopped and fully stops (not pauses) anything active. */
+function handleSpaceShortcut(): void {
+  if (!engine) return;
+  if (engine.transportState === 'stopped') {
+    void togglePlayPause();
+    return;
+  }
+  stopPlayback();
 }
 
 function animationFrame(): void {

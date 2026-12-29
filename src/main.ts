@@ -40,6 +40,7 @@ import {
 } from './audio/presets';
 import { createDefaultStudioState, parseStoredStudio } from './io';
 import { renderDrumSheetHtml } from './sheet';
+import { initTooltips } from './tooltip';
 import { createScreenWakeLock } from './wake-lock';
 import {
   LANE_IDS,
@@ -94,7 +95,6 @@ const swingHint = byId<HTMLSpanElement>('swing-hint');
 const masterVolume = byId<HTMLInputElement>('master-volume');
 const masterOutput = byId<HTMLOutputElement>('master-output');
 const transportReadout = byId<HTMLElement>('transport-readout');
-const transportSubreadout = byId<HTMLSpanElement>('transport-subreadout');
 const cycleProgressFill = byId<HTMLDivElement>('cycle-progress-fill');
 
 let lastProgressValue = '';
@@ -109,7 +109,7 @@ function setProgressScale(scale: number): void {
 const presetSelect = byId<HTMLSelectElement>('preset-select');
 const grooveInfo = byId<HTMLDivElement>('groove-info');
 const resetGrooveBtn = byId<HTMLButtonElement>('reset-groove-btn');
-const gridHelp = byId<HTMLParagraphElement>('grid-help');
+const gridHelp = byId<HTMLSpanElement>('grid-help');
 const gridScroll = byId<HTMLDivElement>('grid-scroll');
 const sheetView = byId<HTMLDivElement>('sheet-view');
 const viewSequencerBtn = byId<HTMLButtonElement>('view-sequencer-btn');
@@ -526,7 +526,7 @@ function syncPolyControls(): void {
   polyBadge.textContent = active ? `${active.a}:${active.b}` : 'Off';
   polyBadge.classList.toggle('is-on', Boolean(active));
   if (isNone) {
-    ratioHint.textContent = 'No polyrhythm — straight time signatures only. Pick a ratio and press Build to switch.';
+    ratioHint.textContent = 'No polyrhythm.';
     return;
   }
   const [a, b] = value.split(':').map(Number);
@@ -536,8 +536,8 @@ function syncPolyControls(): void {
   }
   const isActive = Boolean(active && `${active.a}:${active.b}` === value);
   ratioHint.textContent = isActive
-    ? `${value} polyrhythm active — ${lcm(a, b)} steps per cycle. Pick “No polyrhythm” to turn it off.`
-    : `${value} selected — press Build to load this polyrhythm.`;
+    ? `${value} active · ${lcm(a, b)} steps.`
+    : `${value} selected — press Build.`;
 }
 
 function describeGrouping(meter: Meter): string {
@@ -575,8 +575,8 @@ let stepElements: HTMLElement[][] = [];
 let sheetStepElements: SVGElement[][] = [];
 let sheetHighlightEls: SVGElement[] = [];
 let patternView: 'sequencer' | 'sheet' = 'sequencer';
-const DEFAULT_GRID_HELP = 'Each column is one grid step. Dim cells are ghost notes.';
-const SHEET_GRID_HELP = 'Sheet view (test): read-only staff notation. Switch back to Sequencer to edit hits.';
+const DEFAULT_GRID_HELP = 'Each column is one grid step. Dim cells are ghost notes. Click a cell to toggle a hit; Shift-click clears.';
+const SHEET_GRID_HELP = 'Read-only staff notation of the current phrase. Switch back to Sequencer to edit hits.';
 /** Never squeeze a step column below this width: long phrases scroll instead of letting numbers collide. */
 const MIN_CELL_SIZE = 24;
 const MAX_CELL_SIZE = 54;
@@ -772,12 +772,12 @@ function renderAddLaneOptions(): void {
     populateSelect(addLaneSelect, [{ value: '', label: 'All six lanes are shown' }]);
     addLaneSelect.disabled = true;
     addLaneBtn.disabled = true;
-    addLaneHint.textContent = 'Every instrument lane is already on the grid.';
+    addLaneHint.textContent = 'All lanes shown.';
     return;
   }
   addLaneSelect.disabled = false;
   addLaneBtn.disabled = false;
-  addLaneHint.textContent = 'Adds an empty row to the grid; click its cells to place hits.';
+  addLaneHint.textContent = 'Adds an empty row.';
   const previous = addLaneSelect.value;
   populateSelect(
     addLaneSelect,
@@ -1068,7 +1068,8 @@ function renderDroneReadout(): void {
   const totalSteps = grooveLength(studio.groove);
   const cycle = cycleDurationSeconds(studio.meter, studio.bpm, totalSteps);
   const lfo = 2 / Math.max(0.25, cycle);
-  droneReadout.textContent = `Drone ${studio.drone.enabled ? 'on' : 'off'} · Root ${studio.drone.rootName} (${root.toFixed(1)} Hz) · Fifth ${fifth.toFixed(1)} Hz · LFO ${lfo.toFixed(2)} Hz (2 swells per ${cycle.toFixed(2)} s phrase)`;
+  droneReadout.textContent = `Drone ${studio.drone.enabled ? 'on' : 'off'} · ${studio.drone.rootName} · LFO ${lfo.toFixed(2)} Hz`;
+  droneReadout.title = `Root ${studio.drone.rootName} (${root.toFixed(1)} Hz) · Fifth ${fifth.toFixed(1)} Hz · LFO ${lfo.toFixed(2)} Hz · 2 swells per ${cycle.toFixed(2)} s phrase`;
 }
 
 function syncDroneControls(): void {
@@ -1140,25 +1141,18 @@ function renderIdleTransportReadout(): void {
     const nextStep = currentPlayheadStep >= 0 ? (currentPlayheadStep + 1) % totalSteps : 0;
     const barLen = studio.meter.stepsPerCycle;
     transportReadout.textContent = `Paused · Bar ${Math.floor(nextStep / barLen) + 1} · Step ${(nextStep % barLen) + 1}`;
-    transportSubreadout.textContent = `${studio.groove.name} · ${studio.bpm} BPM · press Resume to continue.`;
   } else {
     transportReadout.textContent = 'Ready when you are';
-    transportSubreadout.textContent =
-      audioStatus === 'ready' ? `${studio.groove.name} · ${studio.bpm} BPM · press Play.` : 'Press Play to start the groove.';
   }
   setProgressScale(0);
   lastStepEventTime = 0;
 }
 
 function updatePlayingReadout(step: number, cycle: number): void {
-  const meter = studio.meter;
-  const barLen = meter.stepsPerCycle;
+  const barLen = studio.meter.stepsPerCycle;
   const bar = Math.floor(step / barLen) + 1;
   const local = step % barLen;
-  const pulseNumber = Math.floor(local / meter.subdivision) + 1;
-  const pulseTotal = barLen / meter.subdivision;
   transportReadout.textContent = `Cycle ${cycle + 1} · Bar ${bar} · Step ${local + 1} / ${barLen}`;
-  transportSubreadout.textContent = `Pulse ${pulseNumber}${Number.isInteger(pulseTotal) && pulseTotal > 1 ? ` of ${pulseTotal}` : ''} · ${meter.metricLabel} · ${studio.groove.name} · ${studio.bpm} BPM`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1181,7 +1175,6 @@ async function handlePlayPause(): Promise<void> {
     const barLen = studio.meter.stepsPerCycle;
     const nextStep = pausedAt >= 0 ? (pausedAt + 1) % totalSteps : 0;
     transportReadout.textContent = `Paused · Bar ${Math.floor(nextStep / barLen) + 1} · Step ${(nextStep % barLen) + 1}`;
-    transportSubreadout.textContent = `${studio.groove.name} · ${studio.bpm} BPM · press Resume to continue.`;
     setProgressScale(0);
     return;
   }
@@ -1203,7 +1196,6 @@ async function handlePlayPause(): Promise<void> {
     clearPlayheadHighlight();
     lastStepEventTime = 0;
     transportReadout.textContent = 'Starting…';
-    transportSubreadout.textContent = `${studio.groove.name} · ${studio.bpm} BPM · ${studio.meter.metricLabel}`;
     setProgressScale(0);
     syncPlayButton();
   } catch (error) {
@@ -1230,6 +1222,15 @@ function handleStop(): void {
   lastStepEventTime = 0;
   syncPlayButton();
   renderIdleTransportReadout();
+}
+
+/** Space starts from stopped and fully stops (not pauses) anything active. */
+function handleSpaceShortcut(): void {
+  if (engine.transportState === 'stopped') {
+    void handlePlayPause();
+    return;
+  }
+  handleStop();
 }
 
 /** Change the one global tempo. Nothing else in the app ever calls this. */
@@ -1318,6 +1319,7 @@ function animationFrame(): void {
 /* ------------------------------------------------------------------ */
 
 function wireEvents(): void {
+  initTooltips();
   // First-gesture preload from click (and keydown). Never start the resume on pointerdown:
   // mobile browsers grant user activation only at touchend/click, so a resume begun on
   // touch-down can stay pending and block the first Play tap. Click fires after activation.
@@ -1495,14 +1497,14 @@ function wireEvents(): void {
   bindDroneSlider(droneLfo, 'lfoDepth', 1);
   bindDroneSlider(droneDuck, 'duckDepth', 0.6);
 
-  // Space toggles transport when focus is not inside a control that uses Space itself.
+  // Space starts from stopped and fully stops active playback when focus is not in a control.
   window.addEventListener('keydown', (event) => {
     if (event.code !== 'Space' && event.key !== ' ') return;
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest('input, select, textarea, button, summary, a, [contenteditable="true"]')) return;
     event.preventDefault();
-    void handlePlayPause();
+    handleSpaceShortcut();
   });
 
   window.addEventListener('pagehide', () => {
