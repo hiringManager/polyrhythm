@@ -314,6 +314,50 @@ h3 {
   background: currentColor;
 }
 
+.mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: var(--paper-2);
+}
+
+.mode-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.mode-link:hover {
+  background: var(--paper-3);
+  color: var(--ink);
+}
+
+.mode-link.is-active {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.mode-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -2151,6 +2195,12 @@ input::placeholder {
     width: 44px;
     height: 44px;
     font-size: 13px;
+  }
+
+  .mode-link {
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 10.5px;
   }
 }
 

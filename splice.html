@@ -4,13 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
-    <meta http-equiv="refresh" content="0; url=./" />
-    <title>Splice Lab is now the main page — Polyrhythm</title>
+    <meta http-equiv="refresh" content="0; url=./?mode=splice" />
+    <title>Splice Lab moved — Polyrhythm</title>
     <script>
-      location.replace('./' + location.search + location.hash);
+      (function () {
+        var params = new URLSearchParams(location.search);
+        params.set('mode', 'splice');
+        location.replace('./?' + params.toString() + location.hash);
+      })();
     </script>
   </head>
   <body>
-    <p>Splice Lab is now the main page. <a href="./">Open Splice Lab</a> · <a href="./studio.html">Open the full studio</a></p>
+    <p>Splice Lab is now the main page. <a href="./?mode=splice">Open Splice Lab</a> · <a href="./?mode=studio">Open the studio</a></p>
   </body>
 </html>

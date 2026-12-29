@@ -6,7 +6,7 @@ describe('compact UI and keyboard transport', () => {
   it('makes Space fully stop active playback in both the studio and Splice Lab', () => {
     const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
     const labSource = fs.readFileSync(path.resolve(process.cwd(), 'src/splice-page.ts'), 'utf8');
-    const studioHtml = fs.readFileSync(path.resolve(process.cwd(), 'studio.html'), 'utf8');
+    const studioHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/studio-view.html'), 'utf8');
 
     const mainShortcut = mainSource.match(/function handleSpaceShortcut\(\): void \{[\s\S]*?\n\}/)?.[0] ?? '';
     expect(mainShortcut).toContain("if (engine.transportState === 'stopped')");
@@ -38,8 +38,8 @@ describe('compact UI and keyboard transport', () => {
 
   it('keeps long helper copy in tooltip bubbles instead of visible paragraphs', () => {
     const root = process.cwd();
-    const studioHtml = fs.readFileSync(path.resolve(root, 'studio.html'), 'utf8');
-    const labHtml = fs.readFileSync(path.resolve(root, 'index.html'), 'utf8');
+    const studioHtml = fs.readFileSync(path.resolve(root, 'src/studio-view.html'), 'utf8');
+    const labHtml = fs.readFileSync(path.resolve(root, 'src/splice-view.html'), 'utf8');
     const css = fs.readFileSync(path.resolve(root, 'src/styles.css'), 'utf8');
     const tooltip = fs.readFileSync(path.resolve(root, 'src/tooltip.ts'), 'utf8');
     const mainSource = fs.readFileSync(path.resolve(root, 'src/main.ts'), 'utf8');

@@ -417,25 +417,58 @@ describe('Splice Lab core: cutting and splicing solid patterns', () => {
     expect(small.size).toBeGreaterThanOrEqual(3);
   });
 
-  it('serves Splice Lab as the main page, links the studio, and redirects old splice.html', () => {
+  it('puts both views on the root page with a mode switch and redirects old studio/splice URLs', () => {
     const root = process.cwd();
-    const labHtml = fs.readFileSync(path.resolve(root, 'index.html'), 'utf8');
-    const studioHtml = fs.readFileSync(path.resolve(root, 'studio.html'), 'utf8');
-    const redirectHtml = fs.readFileSync(path.resolve(root, 'splice.html'), 'utf8');
+    const shell = fs.readFileSync(path.resolve(root, 'index.html'), 'utf8');
+    const labHtml = fs.readFileSync(path.resolve(root, 'src/splice-view.html'), 'utf8');
+    const studioHtml = fs.readFileSync(path.resolve(root, 'src/studio-view.html'), 'utf8');
+    const studioRedirect = fs.readFileSync(path.resolve(root, 'studio.html'), 'utf8');
+    const spliceRedirect = fs.readFileSync(path.resolve(root, 'splice.html'), 'utf8');
+    const modeBoot = fs.readFileSync(path.resolve(root, 'src/mode-boot.ts'), 'utf8');
     const labSource = fs.readFileSync(path.resolve(root, 'src/splice-page.ts'), 'utf8');
     const viteConfig = fs.readFileSync(path.resolve(root, 'vite.config.ts'), 'utf8');
 
-    expect(labHtml).toContain('src="./src/splice-page.ts"');
-    expect(labHtml).toContain('<title>Polyrhythm — Splice Lab</title>');
-    expect(labHtml).toContain('class="lab-back" href="./studio.html"');
-    expect(labHtml).toContain('Full studio');
-    expect(studioHtml).toContain('src="./src/main.ts"');
-    expect(studioHtml).toContain('class="footer-link" href="./"');
-    expect(studioHtml).toContain('Splice Lab →');
-    expect(redirectHtml).toContain('http-equiv="refresh"');
-    expect(redirectHtml).toContain('url=./');
-    expect(redirectHtml).toContain("location.replace('./' + location.search + location.hash)");
-    expect(redirectHtml).not.toContain('src/splice-page.ts');
+    // One HTML document at / loads both views; default mode is Splice, ?mode=studio loads the studio.
+    expect(shell).toContain('<div id="app-root"></div>');
+    expect(shell).toContain('src="./src/mode-boot.ts"');
+    expect(shell).toContain('<title>Polyrhythm — Splice Lab</title>');
+    expect(modeBoot).toContain("import spliceView from './splice-view.html?raw'");
+    expect(modeBoot).toContain("import studioView from './studio-view.html?raw'");
+    expect(modeBoot).toContain("mode === 'studio' ? 'studio' : 'splice'");
+    expect(modeBoot).toContain("await import('./main')");
+    expect(modeBoot).toContain("await import('./splice-page')");
+    expect(modeBoot).toContain("title: 'Polyrhythm — Splice Lab'");
+    expect(modeBoot).toContain("title: 'Polyrhythm — Drum Pattern Generator'");
+    expect(modeBoot.indexOf("if (mode === 'studio')")).toBeGreaterThan(-1);
+
+    // Both view headers expose the same mode switch; Splice Lab is active in its view, Studio in its view.
+    for (const html of [labHtml, studioHtml]) {
+      expect(html).toContain('class="mode-switch"');
+      expect(html).toContain('href="./?mode=splice"');
+      expect(html).toContain('href="./?mode=studio"');
+      expect(html).toContain('class="mode-link is-active"');
+    }
+    expect(labHtml).toContain('href="./?mode=splice" aria-current="page" title="You are in Splice Lab">Splice Lab</a>');
+    expect(labHtml).toContain('href="./?mode=studio" title="Switch to the studio">Studio</a>');
+    expect(labHtml).not.toContain('lab-back');
+    expect(studioHtml).toContain('href="./?mode=studio" aria-current="page" title="You are in the studio">Studio</a>');
+    expect(studioHtml).toContain('class="footer-link" href="./?mode=splice"');
+    expect(studioHtml).toContain('Drum Pattern Generator');
+
+    // Old URLs are tiny redirects into the matching mode of the main page (query/hash preserved by script).
+    for (const [redirect, mode] of [
+      [studioRedirect, 'studio'],
+      [spliceRedirect, 'splice'],
+    ] as Array<[string, string]>) {
+      expect(redirect).toContain('http-equiv="refresh"');
+      expect(redirect).toContain(`url=./?mode=${mode}`);
+      expect(redirect).toContain("new URLSearchParams(location.search)");
+      expect(redirect).toContain(`params.set('mode', '${mode}')`);
+      expect(redirect).toContain("location.replace('./?' + params.toString() + location.hash)");
+      expect(redirect).not.toContain('src/splice-page.ts');
+      expect(redirect).not.toContain('src/main.ts');
+    }
+
     for (const id of [
       'play-btn',
       'stop-btn',
