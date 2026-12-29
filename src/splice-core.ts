@@ -239,3 +239,82 @@ export function generateSplicePlan(sliceCount: number, seed: number, intensity: 
   }
   return steps;
 }
+
+/* ------------------------------------------------------------------ */
+/* Undo / redo history for the Splice Lab plan                        */
+/* ------------------------------------------------------------------ */
+
+export const SPLICE_HISTORY_LIMIT = 50;
+
+export interface SpliceLabSnapshot {
+  plan: SpliceStep[];
+  seed: number;
+  intensity: number;
+}
+
+export interface SpliceHistory {
+  past: SpliceLabSnapshot[];
+  present: SpliceLabSnapshot;
+  future: SpliceLabSnapshot[];
+}
+
+function cloneSnapshot(snapshot: SpliceLabSnapshot): SpliceLabSnapshot {
+  return {
+    plan: snapshot.plan.map((step) => ({ ...step })),
+    seed: snapshot.seed,
+    intensity: snapshot.intensity,
+  };
+}
+
+export function createSpliceHistory(seed: number, intensity: number, plan: SpliceStep[]): SpliceHistory {
+  return {
+    past: [],
+    present: cloneSnapshot({ plan, seed, intensity }),
+    future: [],
+  };
+}
+
+export function snapshotsEqual(left: SpliceLabSnapshot, right: SpliceLabSnapshot): boolean {
+  if (left.seed !== right.seed || left.intensity !== right.intensity) return false;
+  if (left.plan.length !== right.plan.length) return false;
+  return left.plan.every((step, index) => step.slice === right.plan[index].slice && step.muted === right.plan[index].muted);
+}
+
+/** Record a new plan/seed/intensity snapshot. Identical edits never create a history entry. */
+export function commitSpliceHistory(
+  history: SpliceHistory,
+  plan: SpliceStep[],
+  seed: number,
+  intensity: number,
+  limit = SPLICE_HISTORY_LIMIT,
+): SpliceHistory {
+  const next = cloneSnapshot({ plan, seed, intensity });
+  if (snapshotsEqual(history.present, next)) return history;
+  const past = [...history.past, cloneSnapshot(history.present)];
+  return {
+    past: past.slice(-Math.max(1, limit)),
+    present: next,
+    future: [],
+  };
+}
+
+export function undoSpliceHistory(history: SpliceHistory, limit = SPLICE_HISTORY_LIMIT): SpliceHistory {
+  if (history.past.length === 0) return history;
+  const previous = history.past[history.past.length - 1];
+  return {
+    past: history.past.slice(0, -1),
+    present: cloneSnapshot(previous),
+    future: [cloneSnapshot(history.present), ...history.future].slice(0, Math.max(1, limit)),
+  };
+}
+
+export function redoSpliceHistory(history: SpliceHistory, limit = SPLICE_HISTORY_LIMIT): SpliceHistory {
+  if (history.future.length === 0) return history;
+  const next = history.future[0];
+  const past = [...history.past, cloneSnapshot(history.present)];
+  return {
+    past: past.slice(-Math.max(1, limit)),
+    present: cloneSnapshot(next),
+    future: history.future.slice(1),
+  };
+}

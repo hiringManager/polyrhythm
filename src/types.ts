@@ -1,4 +1,4 @@
-/* Core types for Polyrhythm — Prog & Fusion Drum Studio. */
+/* Core types for Polyrhythm - Drum Pattern Generator. */
 
 export const LANE_IDS = ['kick', 'snare', 'hat', 'toms', 'perc', 'cymbal'] as const;
 export type LaneId = (typeof LANE_IDS)[number];

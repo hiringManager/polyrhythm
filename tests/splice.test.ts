@@ -3,12 +3,16 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_GROOVES, getBuiltinGroove, getBuiltinMeter, validateGroove } from '../src/audio/presets';
 import {
+  SPLICE_HISTORY_LIMIT,
   buildSplicedGroove,
   buildSplicedHits,
+  commitSpliceHistory,
+  createSpliceHistory,
   defaultSliceSize,
   generateSplicePlan,
   identitySplicePlan,
   mulberry32,
+  redoSpliceHistory,
   reversePlan,
   rotatePlan,
   shufflePlan,
@@ -18,6 +22,7 @@ import {
   stutterPlanStep,
   swapPlanSteps,
   togglePlanMute,
+  undoSpliceHistory,
 } from '../src/splice-core';
 
 const meter44 = getBuiltinMeter('meter-44')!;
@@ -166,6 +171,74 @@ describe('Splice Lab core: cutting and splicing solid patterns', () => {
     expect(() => buildSplicedHits(fusion.hitsByStep, 4, [{ slice: -2, muted: false }])).toThrow(/missing slice/i);
   });
 
+  it('undoes and redoes plan, seed and intensity snapshots across a branched history', () => {
+    const initialPlan = identitySplicePlan(4);
+    const h0 = createSpliceHistory(4821, 45, initialPlan);
+    expect(h0.past).toEqual([]);
+    expect(h0.future).toEqual([]);
+    // Snapshots own their plan objects.
+    initialPlan[0].muted = true;
+    expect(h0.present.plan[0].muted).toBe(false);
+
+    const rotated = rotatePlan(h0.present.plan, 'left');
+    const h1 = commitSpliceHistory(h0, rotated, 5000, 70);
+    expect(h1.present.plan.map((step) => step.slice)).toEqual([1, 2, 3, 0]);
+    expect(h1.present.seed).toBe(5000);
+    expect(h1.present.intensity).toBe(70);
+    expect(h0.present.plan.map((step) => step.slice)).toEqual([0, 1, 2, 3]);
+    expect(h1.past).toHaveLength(1);
+    expect(h1.future).toEqual([]);
+
+    const cutPlan = h1.present.plan.map((step, index) => (index === 1 ? { ...step, muted: true } : step));
+    const h2 = commitSpliceHistory(h1, cutPlan, 5000, 70);
+    expect(h2.present.plan[1].muted).toBe(true);
+    expect(h2.past).toHaveLength(2);
+
+    const back1 = undoSpliceHistory(h2);
+    expect(back1.present).toEqual(h1.present);
+    expect(back1.past).toHaveLength(1);
+    expect(back1.future).toHaveLength(1);
+    const back0 = undoSpliceHistory(back1);
+    expect(back0.present).toEqual(h0.present);
+    expect(back0.past).toEqual([]);
+    expect(back0.future).toHaveLength(2);
+    expect(undoSpliceHistory(back0)).toBe(back0);
+
+    const forward1 = redoSpliceHistory(back0);
+    expect(forward1.present).toEqual(h1.present);
+    expect(forward1.future).toHaveLength(1);
+    const forward2 = redoSpliceHistory(forward1);
+    expect(forward2.present).toEqual(h2.present);
+    expect(forward2.future).toEqual([]);
+    expect(redoSpliceHistory(forward2)).toBe(forward2);
+
+    // Committing after an undo drops the old redo branch.
+    const branched = commitSpliceHistory(back1, identitySplicePlan(4), 123, 10);
+    expect(branched.future).toEqual([]);
+    expect(branched.past.map((snapshot) => snapshot.seed)).toEqual([4821, 5000]);
+    expect(undoSpliceHistory(branched).present).toEqual(h1.present);
+  });
+
+  it('ignores identical edits and caps history depth', () => {
+    const h0 = createSpliceHistory(1, 25, identitySplicePlan(4));
+    expect(commitSpliceHistory(h0, identitySplicePlan(4), 1, 25)).toBe(h0);
+    expect(SPLICE_HISTORY_LIMIT).toBe(50);
+
+    let history = h0;
+    for (let index = 1; index <= 8; index += 1) {
+      history = commitSpliceHistory(history, rotatePlan(identitySplicePlan(4), 'left'), index, 25, 5);
+    }
+    expect(history.present.seed).toBe(8);
+    expect(history.past).toHaveLength(5);
+    expect(history.past.map((snapshot) => snapshot.seed)).toEqual([3, 4, 5, 6, 7]);
+    // Undoing all the way stops at the oldest retained snapshot instead of failing.
+    let oldest = history;
+    for (let step = 0; step < 10; step += 1) oldest = undoSpliceHistory(oldest, 5);
+    expect(oldest.present.seed).toBe(3);
+    expect(oldest.past).toEqual([]);
+    expect(oldest.future).toHaveLength(5);
+  });
+
   it('keeps the Splice Lab page wired as a separate field linked from the studio', () => {
     const root = process.cwd();
     const labHtml = fs.readFileSync(path.resolve(root, 'splice.html'), 'utf8');
@@ -188,6 +261,8 @@ describe('Splice Lab core: cutting and splicing solid patterns', () => {
       'splice-intensity',
       'generate-btn',
       'roll-seed-btn',
+      'undo-btn',
+      'redo-btn',
       'slice-plan',
       'splice-preview',
       'toast',

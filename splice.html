@@ -117,10 +117,12 @@
           <header class="panel-head">
             <div>
               <h2 id="plan-title">2 · Cut &amp; splice</h2>
-              <p class="panel-sub">Click one pad, then another, to swap their slices. Select a pad to cut/restore it or stutter it into the next slot.</p>
+              <p class="panel-sub">Click one pad, then another, to swap their slices. Select a pad to cut/restore it or stutter it into the next slot. Undo or redo with the toolbar or Ctrl/⌘+Z.</p>
             </div>
           </header>
           <div class="lab-toolbar">
+            <button id="undo-btn" class="btn btn-small" type="button" title="Undo (Ctrl/Cmd+Z)" aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo</button>
+            <button id="redo-btn" class="btn btn-small" type="button" title="Redo (Shift+Ctrl/Cmd+Z or Ctrl+Y)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled>Redo</button>
             <button id="rotate-left-btn" class="btn btn-small" type="button">Rotate ←</button>
             <button id="rotate-right-btn" class="btn btn-small" type="button">Rotate →</button>
             <button id="reverse-btn" class="btn btn-small" type="button">Reverse</button>

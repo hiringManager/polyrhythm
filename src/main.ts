@@ -1,4 +1,4 @@
-/* Polyrhythm — Prog & Fusion Drum Studio: DOM wiring, rendering and interaction. */
+/* Polyrhythm — Drum Pattern Generator: DOM wiring, rendering and interaction. */
 
 import './styles.css';
 import { JamEngine } from './audio/engine';
@@ -40,6 +40,7 @@ import {
 } from './audio/presets';
 import { createDefaultStudioState, parseStoredStudio } from './io';
 import { renderDrumSheetHtml } from './sheet';
+import { createScreenWakeLock } from './wake-lock';
 import {
   LANE_IDS,
   type BeatUnit,
@@ -413,6 +414,7 @@ const engine: JamEngine = new JamEngine(enginePattern(), studio.drone, {
   onStatus: onEngineStatus,
   onTick: tickTransportVisuals,
 });
+const screenWakeLock = createScreenWakeLock();
 
 function syncEnginePattern(): void {
   engine.setPattern(enginePattern());
@@ -1171,6 +1173,7 @@ async function handlePlayPause(): Promise<void> {
   if (playBusy) return;
   if (engine.transportState === 'playing' && engine.status === 'ready') {
     engine.pause();
+    void screenWakeLock?.setActive(false);
     const pausedAt = currentPlayheadStep;
     syncPlayButton();
     clearPlayheadHighlight();
@@ -1189,10 +1192,14 @@ async function handlePlayPause(): Promise<void> {
   try {
     await requestUnlock();
     if (engine.transportState === 'playing') {
+      // A suspended context resumed (for example after a phone interruption): keep playing.
+      void screenWakeLock?.setActive(true);
       syncPlayButton();
       return;
     }
     engine.start();
+    // unlock() has already verified the context is running and the kit loaded, so start() plays.
+    void screenWakeLock?.setActive(true);
     clearPlayheadHighlight();
     lastStepEventTime = 0;
     transportReadout.textContent = 'Starting…';
@@ -1210,6 +1217,7 @@ async function handlePlayPause(): Promise<void> {
 
 function handleStop(): void {
   engine.stop();
+  void screenWakeLock?.setActive(false);
   // Stop is a full stop: silence the optional drone too and reflect it in the drone controls.
   if (studio.drone.enabled) {
     studio.drone.enabled = false;
@@ -1538,6 +1546,7 @@ function boot(): void {
       engine,
       getStudio: () => deepClone(studio),
       getBpm: () => studio.bpm,
+      getWakeLock: () => (screenWakeLock ? { supported: screenWakeLock.supported, held: screenWakeLock.held, desired: screenWakeLock.desired } : null),
       limits: { minBpm: MIN_BPM, maxBpm: MAX_BPM, defaultBpm: DEFAULT_BPM, maxBars: MAX_PHRASE_BARS },
     },
     configurable: true,

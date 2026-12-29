@@ -1,4 +1,4 @@
-/* Polyrhythm — Prog & Fusion Drum Studio */
+/* Polyrhythm — Drum Pattern Generator */
 
 :root {
   color-scheme: dark;
@@ -1890,6 +1890,144 @@ input::placeholder {
 
   .footer {
     flex-direction: column;
+  }
+}
+
+@media (max-width: 700px) {
+  /* Phone transport: Play/Stop, Position, Tempo, then Swing + Master side by side. */
+  .transport-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 12px;
+    align-items: start;
+    padding: 10px 12px;
+  }
+
+  .transport-buttons {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .transport-readout {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .transport-readout .field-hint {
+    display: none;
+  }
+
+  .tempo-block {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    flex: none;
+    min-width: 0;
+    padding: 8px 0 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
+    border-left: 0;
+  }
+
+  .tempo-block .field-hint {
+    display: none;
+  }
+
+  .swing-block {
+    grid-column: 1;
+    grid-row: 4;
+    flex: none;
+    min-width: 0;
+    padding: 8px 0 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
+    border-left: 0;
+  }
+
+  .master-block {
+    grid-column: 2;
+    grid-row: 4;
+    flex: none;
+    min-width: 0;
+    padding: 8px 0 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
+    border-left: 0;
+  }
+}
+
+/* Comfortable touch targets on phones and tablets. */
+@media (pointer: coarse) {
+  .btn,
+  select,
+  input[type="text"],
+  input[type="number"] {
+    min-height: 44px;
+  }
+
+  .btn-small {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+
+  .transport .btn-mini,
+  .btn-mini {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+
+  .view-toggle-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+
+  .theme-toggle {
+    min-height: 44px;
+    padding: 8px 13px;
+    font-size: 10.5px;
+  }
+
+  select,
+  input[type="text"],
+  input[type="number"] {
+    font-size: 16px;
+  }
+
+  .transport .tempo-number {
+    height: 44px;
+    min-height: 44px;
+    font-size: 19px;
+  }
+
+  input[type="range"] {
+    height: 44px;
+  }
+
+  .footer-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 4px;
+  }
+}
+
+/* Keep form text at 16px on narrow screens so iOS Safari does not zoom on focus. */
+@media (max-width: 700px) {
+  select,
+  input[type="text"],
+  input[type="number"] {
+    font-size: 16px;
+  }
+
+  .transport .tempo-number {
+    font-size: 19px;
   }
 }
 

@@ -21,9 +21,12 @@ import {
 } from './audio/presets';
 import {
   buildSplicedGroove,
+  commitSpliceHistory,
+  createSpliceHistory,
   defaultSliceSize,
   generateSplicePlan,
   identitySplicePlan,
+  redoSpliceHistory,
   reversePlan,
   rotatePlan,
   shufflePlan,
@@ -33,9 +36,13 @@ import {
   stutterPlanStep,
   swapPlanSteps,
   togglePlanMute,
+  undoSpliceHistory,
   type SliceBlock,
+  type SpliceHistory,
+  type SpliceLabSnapshot,
   type SpliceStep,
 } from './splice-core';
+import { createScreenWakeLock } from './wake-lock';
 import type { DroneSettings, EnginePattern, EngineStatus, Groove, Meter, TransportStateName } from './types';
 
 const THEME_KEY = 'polyrhythm.theme';
@@ -70,6 +77,8 @@ const generateBtn = byId<HTMLButtonElement>('generate-btn');
 const rollSeedBtn = byId<HTMLButtonElement>('roll-seed-btn');
 const sourceSummary = byId<HTMLParagraphElement>('source-summary');
 
+const undoBtn = byId<HTMLButtonElement>('undo-btn');
+const redoBtn = byId<HTMLButtonElement>('redo-btn');
 const rotateLeftBtn = byId<HTMLButtonElement>('rotate-left-btn');
 const rotateRightBtn = byId<HTMLButtonElement>('rotate-right-btn');
 const reverseBtn = byId<HTMLButtonElement>('reverse-btn');
@@ -116,6 +125,9 @@ let toastTimer: number | null = null;
 let playBusy = false;
 let previewStepEls: HTMLElement[][] = [];
 let activePreviewStep = -1;
+let activePadSlot = -1;
+let history: SpliceHistory = createSpliceHistory(seedValue, intensityValue, plan);
+const screenWakeLock = createScreenWakeLock();
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                      */
@@ -299,11 +311,24 @@ function reapplyPreviewHighlight(): void {
   for (const element of previewStepEls[activePreviewStep] ?? []) element.classList.add('is-playing');
 }
 
+/** Highlight the slice-plan slot whose audio is playing (Spliced monitor only). */
+function setActivePadSlot(slot: number): void {
+  if (activePadSlot >= 0) {
+    for (const pad of slicePlanEl.querySelectorAll<HTMLElement>('.slice-pad.is-playing')) pad.classList.remove('is-playing');
+  }
+  activePadSlot = slot;
+  if (slot >= 0) {
+    slicePlanEl.querySelector<HTMLElement>(`.slice-pad[data-index="${slot}"]`)?.classList.add('is-playing');
+  }
+}
+
 async function togglePlayPause(): Promise<void> {
   if (!engine || playBusy) return;
   if (engine.transportState === 'playing' && engine.status === 'ready') {
     engine.pause();
     setPreviewHighlight(-1);
+    setActivePadSlot(-1);
+    void screenWakeLock?.setActive(false);
     syncTransportButtons();
     renderIdleReadout();
     return;
@@ -314,7 +339,9 @@ async function togglePlayPause(): Promise<void> {
   try {
     await engine.unlock();
     engine.start();
+    if (engine.transportState === 'playing') void screenWakeLock?.setActive(true);
     setPreviewHighlight(-1);
+    setActivePadSlot(-1);
     syncTransportButtons();
     transportReadout.textContent = 'Starting…';
     transportSubreadout.textContent = `${sourceGroove.name} · ${bpm} BPM`;
@@ -331,6 +358,8 @@ async function togglePlayPause(): Promise<void> {
 function stopPlayback(): void {
   if (engine) engine.stop();
   setPreviewHighlight(-1);
+  setActivePadSlot(-1);
+  void screenWakeLock?.setActive(false);
   syncTransportButtons();
   renderIdleReadout();
 }
@@ -385,11 +414,66 @@ function populateSliceSizeOptions(): void {
   sliceSize = Number(sliceSizeSelect.value);
 }
 
+function syncHistoryButtons(): void {
+  undoBtn.disabled = history.past.length === 0;
+  redoBtn.disabled = history.future.length === 0;
+}
+
+function resetHistory(): void {
+  history = createSpliceHistory(seedValue, intensityValue, plan);
+  syncHistoryButtons();
+}
+
+function commitPlanChange(): void {
+  recomputeSpliced();
+  syncEngine();
+  renderPlan();
+  renderPreview();
+  renderResultSummary();
+}
+
+/** Apply a new plan/seed/intensity as one undoable history step. */
+function applyPlanChange(nextPlan: SpliceStep[], nextSeed: number, nextIntensity: number): void {
+  history = commitSpliceHistory(history, nextPlan, nextSeed, nextIntensity);
+  plan = history.present.plan.map((step) => ({ ...step }));
+  seedValue = history.present.seed;
+  intensityValue = history.present.intensity;
+  seedInput.value = String(seedValue);
+  intensityInput.value = String(intensityValue);
+  intensityOutput.textContent = `${intensityValue}%`;
+  commitPlanChange();
+}
+
+function applyHistorySnapshot(snapshot: SpliceLabSnapshot, nextHistory: SpliceHistory): void {
+  history = nextHistory;
+  plan = snapshot.plan.map((step) => ({ ...step }));
+  seedValue = snapshot.seed;
+  intensityValue = snapshot.intensity;
+  seedInput.value = String(seedValue);
+  intensityInput.value = String(intensityValue);
+  intensityOutput.textContent = `${intensityValue}%`;
+  selectedIndex = -1;
+  commitPlanChange();
+}
+
+function undoLab(): void {
+  const next = undoSpliceHistory(history);
+  if (next === history) return;
+  applyHistorySnapshot(next.present, next);
+}
+
+function redoLab(): void {
+  const next = redoSpliceHistory(history);
+  if (next === history) return;
+  applyHistorySnapshot(next.present, next);
+}
+
 function rebuildFromSource(resetPlan: boolean): void {
   sourceSlices = sliceGrooveHits(sourceGroove.hitsByStep, sliceSize);
   if (resetPlan || plan.length !== sourceSlices.length) {
     plan = identitySplicePlan(sourceSlices.length);
     selectedIndex = -1;
+    resetHistory();
   }
   recomputeSpliced();
   renderSourceSummary();
@@ -412,6 +496,7 @@ function setSource(grooveId: string): void {
   populateSliceSizeOptions();
   sliceSizeSelect.value = String(sliceSize);
   setPreviewHighlight(-1);
+  setActivePadSlot(-1);
   rebuildFromSource(true);
   if (!engine || engine.transportState !== 'playing') renderIdleReadout();
 }
@@ -421,6 +506,7 @@ function setSliceSize(size: number): void {
   if (!options.includes(size)) return;
   sliceSize = size;
   setPreviewHighlight(-1);
+  setActivePadSlot(-1);
   rebuildFromSource(true);
 }
 
@@ -441,17 +527,8 @@ function readIntensityInput(): number {
 function generateFromSeed(): void {
   readSeedInput();
   readIntensityInput();
-  plan = generateSplicePlan(sourceSlices.length, seedValue, intensityValue / 100);
   selectedIndex = -1;
-  commitPlanChange();
-}
-
-function commitPlanChange(): void {
-  recomputeSpliced();
-  syncEngine();
-  renderPlan();
-  renderPreview();
-  renderResultSummary();
+  applyPlanChange(generateSplicePlan(sourceSlices.length, seedValue, intensityValue / 100), seedValue, intensityValue);
 }
 
 function sliceGlyphs(block: SliceBlock): string {
@@ -499,7 +576,7 @@ function renderPlan(): void {
     const block = sourceSlices[step.slice];
     const pad = document.createElement('button');
     pad.type = 'button';
-    pad.className = `slice-pad${selectedIndex === index ? ' is-selected' : ''}${step.muted ? ' is-muted' : ''}`;
+    pad.className = `slice-pad${selectedIndex === index ? ' is-selected' : ''}${activePadSlot === index ? ' is-playing' : ''}${step.muted ? ' is-muted' : ''}`;
     pad.dataset.index = String(index);
     pad.setAttribute('aria-pressed', String(selectedIndex === index));
     pad.title = `Slot ${index + 1} · source slice ${step.slice + 1}${step.muted ? ' (cut)' : ''} — ${block ? describeSlice(block) : 'silence'}`;
@@ -530,6 +607,7 @@ function updatePlanControls(): void {
       ? `Click one pad then another to swap their slices. ${cuts} cut slot${cuts === 1 ? '' : 's'} total.`
       : 'Select the pad to cut it.';
   }
+  syncHistoryButtons();
 }
 
 function onClickPad(index: number): void {
@@ -543,22 +621,21 @@ function onClickPad(index: number): void {
     renderPlan();
     return;
   }
-  plan = swapPlanSteps(plan, selectedIndex, index);
+  const nextPlan = swapPlanSteps(plan, selectedIndex, index);
   selectedIndex = -1;
-  commitPlanChange();
+  applyPlanChange(nextPlan, seedValue, intensityValue);
 }
 
 function toggleSelectedCut(): void {
   if (selectedIndex < 0 || selectedIndex >= plan.length) return;
-  plan = togglePlanMute(plan, selectedIndex);
-  commitPlanChange();
+  applyPlanChange(togglePlanMute(plan, selectedIndex), seedValue, intensityValue);
 }
 
 function stutterSelected(): void {
   if (selectedIndex < 0 || selectedIndex >= plan.length - 1) return;
-  plan = stutterPlanStep(plan, selectedIndex);
+  const nextPlan = stutterPlanStep(plan, selectedIndex);
   selectedIndex += 1;
-  commitPlanChange();
+  applyPlanChange(nextPlan, seedValue, intensityValue);
 }
 
 function previewCellSize(steps: number): number {
@@ -640,6 +717,11 @@ function setMonitor(original: boolean): void {
   monitorSourceBtn.classList.toggle('is-active', original);
   monitorSourceBtn.setAttribute('aria-pressed', String(original));
   monitorHint.textContent = original ? 'Hear the untouched source beat' : 'Hear the cut-and-spliced result';
+  if (original) {
+    setActivePadSlot(-1);
+  } else if (engine && engine.transportState === 'playing' && activePreviewStep >= 0) {
+    setActivePadSlot(Math.floor(activePreviewStep / sliceSize));
+  }
   syncEngine();
   renderPreview();
   renderResultSummary();
@@ -698,38 +780,50 @@ function wireEvents(): void {
     generateFromSeed();
   });
 
+  undoBtn.addEventListener('click', undoLab);
+  redoBtn.addEventListener('click', redoLab);
   rotateLeftBtn.addEventListener('click', () => {
-    plan = rotatePlan(plan, 'left');
     selectedIndex = -1;
-    commitPlanChange();
+    applyPlanChange(rotatePlan(plan, 'left'), seedValue, intensityValue);
   });
   rotateRightBtn.addEventListener('click', () => {
-    plan = rotatePlan(plan, 'right');
     selectedIndex = -1;
-    commitPlanChange();
+    applyPlanChange(rotatePlan(plan, 'right'), seedValue, intensityValue);
   });
   reverseBtn.addEventListener('click', () => {
-    plan = reversePlan(plan);
     selectedIndex = -1;
-    commitPlanChange();
+    applyPlanChange(reversePlan(plan), seedValue, intensityValue);
   });
   shuffleBtn.addEventListener('click', () => {
-    plan = shufflePlan(plan, Date.now() % 1000000);
     selectedIndex = -1;
-    commitPlanChange();
+    applyPlanChange(shufflePlan(plan, Date.now() % 1000000), seedValue, intensityValue);
   });
   cutToggleBtn.addEventListener('click', toggleSelectedCut);
   stutterBtn.addEventListener('click', stutterSelected);
   resetPlanBtn.addEventListener('click', () => {
-    plan = identitySplicePlan(sourceSlices.length);
     selectedIndex = -1;
-    commitPlanChange();
+    applyPlanChange(identitySplicePlan(sourceSlices.length), seedValue, intensityValue);
   });
 
   window.addEventListener('keydown', (event) => {
+    const target = event.target;
+    const inTextControl = target instanceof Element && Boolean(target.closest('input, select, textarea, [contenteditable="true"]'));
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !inTextControl) {
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) redoLab();
+        else undoLab();
+        return;
+      }
+      if (key === 'y' && !event.shiftKey) {
+        event.preventDefault();
+        redoLab();
+        return;
+      }
+    }
     if (event.code !== 'Space' && event.key !== ' ') return;
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target;
     if (target instanceof Element && target.closest('input, select, textarea, button, summary, a, [contenteditable="true"]')) return;
     event.preventDefault();
     void togglePlayPause();
@@ -742,6 +836,7 @@ function animationFrame(): void {
     if (due.length > 0) {
       const event = due[due.length - 1];
       setPreviewHighlight(event.step);
+      setActivePadSlot(monitorOriginal ? -1 : Math.floor(event.step / sliceSize));
       updatePlayingReadout(event.step, event.cycle);
     }
   }
@@ -786,6 +881,11 @@ function boot(): void {
         intensity: intensityValue,
         monitorOriginal,
         bpm,
+        activePadSlot,
+        canUndo: history.past.length > 0,
+        canRedo: history.future.length > 0,
+        historyDepth: history.past.length,
+        wakeLock: screenWakeLock ? { supported: screenWakeLock.supported, held: screenWakeLock.held, desired: screenWakeLock.desired } : null,
       }),
       getEngine: () => engine,
     },

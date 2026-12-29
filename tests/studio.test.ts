@@ -1430,5 +1430,13 @@ describe('copy and product focus', () => {
     expect(engine).not.toMatch(/playVoice|DRUM_SYNTH|case 'kick'|applyEnvelope/);
     expect(engine).toMatch(/createBufferSource/);
     expect(engine).toMatch(/SAMPLE_VARIANTS/);
+    // Neutral product copy: a drum pattern generator, not a genre-specific studio.
+    expect(html).toContain('<title>Polyrhythm — Drum Pattern Generator</title>');
+    expect(html).toContain('<p>Drum Pattern Generator</p>');
+    expect(html).not.toMatch(/Prog &amp; Fusion|Prog & Fusion|fusion and prog rock drum studio/i);
+    const publicManifest = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public/manifest.webmanifest'), 'utf8')) as { name: string; description: string };
+    expect(publicManifest.name).toBe('Polyrhythm — Drum Pattern Generator');
+    expect(publicManifest.description).toMatch(/drum pattern generator/i);
+    expect(publicManifest.description).not.toMatch(/prog|fusion/i);
   });
 });
